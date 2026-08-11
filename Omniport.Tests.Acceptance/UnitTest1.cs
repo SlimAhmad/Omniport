@@ -1,4 +1,4 @@
-﻿namespace Ominport.Tests.Unit
+﻿namespace Omniport.Tests.Acceptance
 {
     public class UnitTest1
     {
