@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "skills": {
+    "The Standard Code CSharp": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/coding/csharp/SKILL.md",
+      "computedHash": "f2bbf053ec0c682042162c4f49c6a77b4c5a1c21d9a3905ff85254ce0266b041"
+    },
+    "The Standard Comprehension Gate": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-comprehension-gate/SKILL.md",
+      "computedHash": "544174c3799686753a7e8003e515d3b3d221414bc4a0218f43b7e81ea0ff12bd"
+    },
+    "The Standard Consumption Skills": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-consumption-skills/SKILL.md",
+      "computedHash": "530e55fd59eb4e6b56a16dae19617e6cd3cb38923c0167af7bc142347f605ac2"
+    },
+    "The Standard Core": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-core/SKILL.md",
+      "computedHash": "373f6f9d59b21aa869718ccad8851bb374573ad8aca5be49768c0ceab979c200"
+    },
+    "The Standard Ethical Skill": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-ethical-skill/SKILL.md",
+      "computedHash": "2f111fdecf200b76ecb72d626de5b36bbf03220536ce97136cd7855a21b56ffc"
+    },
+    "The Standard Events": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-events/SKILL.md",
+      "computedHash": "dd808910906f670ec5b1926e75729109ce096820986447335efca4c1031cde68"
+    },
+    "The Standard Practices": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-practices/SKILL.md",
+      "computedHash": "8d1f3ec7904fcd78b42cd4b67c959c923fc4a8b13710526d2f09350a2f98363e"
+    },
+    "The Standard Skill Authoring": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-skill-authoring/SKILL.md",
+      "computedHash": "ca21bf2be4f04b30bc787c7e3868007e11f3241a76fe0e8d26eb9433e4a8bb2c"
+    },
+    "The Standard Testing": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-testing/SKILL.md",
+      "computedHash": "7cb68e34f383e190cc9373fe13a28f8ca3104dde438ccd12cb632f6e6145a7a5"
+    },
+    "The Standard Versioning": {
+      "source": "hassanhabib/the-standard-skills",
+      "sourceType": "github",
+      "skillPath": ".skills/the-standard-versioning/SKILL.md",
+      "computedHash": "34bc9c18e711b5b74998b57bec251493a0bcb2aa7e81c6dce2d6b329db368743"
+    }
+  }
+}
