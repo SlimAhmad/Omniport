@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/Ominport.Providers/">
+    <Project Path="Ominport.CosmosDB/Ominport.CosmosDB.csproj" Id="f6ab3548-e32f-4662-aa87-e8c832b64c4d" />
+    <Project Path="Ominport.MongoDB/Ominport.MongoDB.csproj" Id="07e7e88b-b9b6-4fe5-beec-a0e883f10a2c" />
+    <Project Path="Ominport.SqlServer/Ominport.SqlServer.csproj" Id="6c01ffd5-e3fd-4e06-8304-d9a942c539d4" />
+    <Project Path="Omiport.PostgreSql/Omiport.PostgreSql.csproj" Id="9e358203-a81e-4d56-8d7d-8fa3b971cb0a" />
+  </Folder>
+  <Folder Name="/Ominport/">
+    <Project Path="Ominport.Tests.Acceptance/Ominport.Tests.Acceptance.csproj" Id="2591d6ef-7834-4acc-b860-2b036d113878" />
+    <Project Path="Ominport.Tests.Unit/Ominport.Tests.Unit.csproj" Id="0f1e2997-5749-4a17-9020-516c7b3b9f77" />
+    <Project Path="Ominport/Ominport.csproj" Id="31e40562-6e57-43c0-aea7-d695df6798d1" />
+  </Folder>
+  <Project Path="Omniport.Infrastructure.Build/Omniport.Infrastructure.Build.csproj" Id="cca9cbe0-0896-481d-a3cb-2a1488deaf98" />
+</Solution>
