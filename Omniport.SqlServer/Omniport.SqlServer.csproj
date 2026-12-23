@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Omniport.SqlServer</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>SQL Server storage broker provider for Omniport.</Description>
     <Title>Omniport.SqlServer</Title>
@@ -26,7 +26,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.*" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EntityFrameworkVersion)" />
   </ItemGroup>
 
   <ItemGroup>
