@@ -10,6 +10,27 @@ namespace Omniport.SqlServer
         public SqlServerStorageBrokerProvider(
             string connectionString,
             string migrationsAssembly)
+            : this(connectionString, migrationsAssembly, enableRetryOnFailure: false)
+        { }
+
+        public SqlServerStorageBrokerProvider(
+            string connectionString,
+            string migrationsAssembly,
+            bool enableRetryOnFailure)
+            : this(
+                connectionString,
+                migrationsAssembly,
+                enableRetryOnFailure,
+                maxRetryCount: 6,
+                maxRetryDelay: TimeSpan.FromSeconds(30))
+        { }
+
+        public SqlServerStorageBrokerProvider(
+            string connectionString,
+            string migrationsAssembly,
+            bool enableRetryOnFailure,
+            int maxRetryCount,
+            TimeSpan maxRetryDelay)
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;

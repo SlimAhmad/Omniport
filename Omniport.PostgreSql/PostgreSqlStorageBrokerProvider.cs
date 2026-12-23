@@ -11,6 +11,27 @@ namespace Omniport.PostgreSql
         public PostgreSqlStorageBrokerProvider(
             string connectionString,
             string migrationsAssembly)
+            : this(connectionString, migrationsAssembly, enableRetryOnFailure: false)
+        { }
+
+        public PostgreSqlStorageBrokerProvider(
+            string connectionString,
+            string migrationsAssembly,
+            bool enableRetryOnFailure)
+            : this(
+                connectionString,
+                migrationsAssembly,
+                enableRetryOnFailure,
+                maxRetryCount: 6,
+                maxRetryDelay: TimeSpan.FromSeconds(30))
+        { }
+
+        public PostgreSqlStorageBrokerProvider(
+            string connectionString,
+            string migrationsAssembly,
+            bool enableRetryOnFailure,
+            int maxRetryCount,
+            TimeSpan maxRetryDelay)
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
