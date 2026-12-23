@@ -4,11 +4,13 @@
     <PackageId>Omniport.MongoDb</PackageId>
     <Version>1.0.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!-- Not on NuGet yet. Remove this line to publish it with the next release. -->
+    <IsPackable>false</IsPackable>
     <Description>MongoDB storage broker provider for Omniport.</Description>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MongoDB.EntityFrameworkCore" Version="10.0.*" />
+    <PackageReference Include="MongoDB.EntityFrameworkCore" Version="11.0.*" />
     <PackageReference Include="MongoDB.Driver" Version="3.*" />
   </ItemGroup>
 

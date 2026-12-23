@@ -43,8 +43,8 @@ one or two backends.
 
 ## Install
 
-`Omniport`, `Omniport.SqlServer` and `Omniport.PostgreSql` target .NET 10 (EF Core 10) and
-.NET 11 (EF Core 11). The Cosmos and MongoDB providers target .NET 10.
+Omniport 1.1.0 needs .NET 11 and EF Core 11. On .NET 10, stay on 1.0.0. The Cosmos and MongoDB
+providers are not on NuGet yet.
 
 ```bash
 dotnet add package Omniport
@@ -270,6 +270,19 @@ Semver, strictly enforced:
   or any change to a provider constructor's parameters. Every consuming
   microservice must bump to this deliberately after testing — never
   auto-float major versions.
+
+### Releasing
+
+1. In a pull request titled `RELEASES: ...`, raise `<Version>` in `Omniport`, `Omniport.SqlServer` and
+   `Omniport.PostgreSql`, and set `<PackageReleaseNotes>` in `Omniport/Omniport.csproj`.
+2. Merge it. `build.yml` tests it, tags the version, creates the GitHub release and publishes to NuGet.
+
+Publishing uses [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), so
+there is no API key. It needs a policy on nuget.org for this repository and `build.yml`, and a
+`NUGET_USER` repository secret holding the nuget.org user name.
+
+The workflows are generated. Change `Omniport.Infrastructure.Build` and run it from its output folder; do
+not edit the `.yml` files.
 
 ## Contributing
 

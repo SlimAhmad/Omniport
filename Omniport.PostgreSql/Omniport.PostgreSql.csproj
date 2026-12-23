@@ -3,8 +3,6 @@
   <PropertyGroup>
     <PackageId>Omniport.PostgreSql</PackageId>
     <Version>1.1.0</Version>
-    <TargetFramework></TargetFramework>
-    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>PostgreSQL storage broker provider for Omniport.</Description>
     <Title>Omniport.PostgreSql</Title>
@@ -26,12 +24,7 @@
     </None>
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.*" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.*" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.*" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.*" />
   </ItemGroup>

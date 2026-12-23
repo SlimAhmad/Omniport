@@ -4,15 +4,131 @@
 
 using ADotNet.Clients;
 using ADotNet.Models.Pipelines.GithubPipelines.DotNets;
+using ADotNet.Models.Pipelines.GithubPipelines.DotNets.Tasks;
+using ADotNet.Models.Pipelines.GithubPipelines.DotNets.Tasks.SetupDotNetTaskV5s;
 
 namespace Omniport.Infrastructure.Services
 {
     internal class ScriptGenerationService
     {
+        private const string DotNetVersion = "11.0.x";
         private readonly ADotNetClient adotNetClient;
 
         public ScriptGenerationService() =>
             adotNetClient = new ADotNetClient();
+
+        // Every push and pull request builds and tests. Merging a pull request titled "RELEASES: ..."
+        // also tags the version in Omniport.csproj and publishes the packages to NuGet.
+        public void GenerateBuildScript(string branchName)
+        {
+            const string buildJobName = "build";
+            const string tagJobName = "add_tag";
+
+            var githubPipeline = new GithubPipeline
+            {
+                Name = "Build, Test And Publish",
+
+                OnEvents = new Events
+                {
+                    Push = new PushEvent { Branches = [branchName] },
+
+                    PullRequest = new PullRequestEvent
+                    {
+                        Types = ["opened", "synchronize", "reopened", "closed"],
+                        Branches = [branchName]
+                    }
+                },
+
+                Jobs = new Dictionary<string, Job>
+                {
+                    { buildJobName, CreateBuildJob() },
+                    { tagJobName, CreateTagJob(buildJobName, branchName) },
+                    { "publish", CreatePublishJob(tagJobName) }
+                }
+            };
+
+            WriteScript(githubPipeline, fileName: "build.yml");
+        }
+
+        private static Job CreateBuildJob() =>
+            new()
+            {
+                Name = "Build And Test",
+                RunsOn = BuildMachines.UbuntuLatest,
+
+                Steps =
+                [
+                    new CheckoutTaskV5 { Name = "Check Out" },
+                    CreateSetupDotNetTask(),
+                    new RestoreTask { Name = "Restore" },
+                    new DotNetBuildTask { Name = "Build" },
+                    new TestTask { Name = "Test" }
+                ]
+            };
+
+        private static TagJobV3 CreateTagJob(string buildJobName, string branchName)
+        {
+            var tagJob = new TagJobV3(
+                runsOn: BuildMachines.UbuntuLatest,
+                dependsOn: buildJobName,
+                projectRelativePath: "Omniport/Omniport.csproj",
+                branchName: branchName)
+            {
+                Name = "Tag And Release"
+            };
+
+            // These paste the release notes into a shell command, which breaks on a quote or a backtick.
+            tagJob.Steps.RemoveAll(step => step.Name?.StartsWith("Display ") is true);
+
+            // ADotNet's own release step uses actions/create-release, which is archived.
+            tagJob.Steps[^1] = new GithubTask
+            {
+                Name = "Create GitHub Release",
+
+                EnvironmentVariables = new Dictionary<string, string>
+                {
+                    { "GH_TOKEN", "${{ github.token }}" },
+                    { "VERSION", "${{ steps.extract_version.outputs.version_number }}" },
+                    { "NOTES", "${{ steps.extract_package_release_notes.outputs.package_release_notes }}" }
+                },
+
+                Run = "gh release create \"v$VERSION\" --verify-tag --title \"Release - v$VERSION\" --notes \"$NOTES\""
+            };
+
+            return tagJob;
+        }
+
+        // Trusted publishing: nuget.org trusts this repository's build.yml, so there is no API key to store
+        // or renew. Renaming the file breaks that trust.
+        private static NugetTrustedPublishingJob CreatePublishJob(string tagJobName)
+        {
+            var publishJob = new NugetTrustedPublishingJob(
+                runsOn: BuildMachines.UbuntuLatest,
+                dependsOn: tagJobName,
+                dotNetVersion: DotNetVersion,
+                nugetUser: "${{ secrets.NUGET_USER }}")
+            {
+                Name = "Publish To NuGet"
+            };
+
+            int packStep = publishJob.Steps.FindIndex(step => step is PackNugetTaskWithSymbols);
+
+            // The default symbols format leaves *.symbols.nupkg files beside the packages, which nuget.org refuses.
+            publishJob.Steps[packStep] = new GithubTask
+            {
+                Name = "Pack",
+                Run = "dotnet pack --no-build --configuration Release --include-symbols -p:SymbolPackageFormat=snupkg"
+            };
+
+            return publishJob;
+        }
+
+        private static SetupDotNetTaskV5 CreateSetupDotNetTask() =>
+            new()
+            {
+                Name = "Setup .NET",
+                With = new TargetDotNetVersionV5 { DotNetVersion = DotNetVersion }
+            };
 
         public void GeneratePrLintScript(string branchName)
         {
@@ -51,17 +167,17 @@ namespace Omniport.Infrastructure.Services
                 }
             };
 
-            string buildScriptPath = "../../../../.github/workflows/prLinter.yml";
-            string directoryPath = Path.GetDirectoryName(buildScriptPath);
+            WriteScript(githubPipeline, fileName: "prLinter.yml");
+        }
 
-            if (!Directory.Exists(directoryPath))
-            {
-                Directory.CreateDirectory(directoryPath);
-            }
+        private void WriteScript(GithubPipeline githubPipeline, string fileName)
+        {
+            string directoryPath = "../../../../.github/workflows";
+            Directory.CreateDirectory(directoryPath);
 
             adotNetClient.SerializeAndWriteToFile(
                 adoPipeline: githubPipeline,
-                path: buildScriptPath);
+                path: Path.Combine(directoryPath, fileName));
         }
 
         // PR title prefixes recognised by the labeler. Canonical Standard list
