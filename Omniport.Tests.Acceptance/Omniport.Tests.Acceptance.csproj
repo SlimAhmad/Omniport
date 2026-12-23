@@ -6,7 +6,6 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
-    <PackageReference Include="EFxceptions" Version="10.0.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
@@ -19,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Omniport\Omniport.csproj" />
     <ProjectReference Include="..\Omniport.SqlServer\Omniport.SqlServer.csproj" />
     <ProjectReference Include="..\Omniport.PostgreSql\Omniport.PostgreSql.csproj" />
   </ItemGroup>

@@ -1,8 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <PackageId>Omniport.PostgreSql</PackageId>
-    <Version>2.0.0</Version>
+    <Version>1.2.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>PostgreSQL storage broker provider for Omniport.</Description>
     <Title>Omniport.PostgreSql</Title>
@@ -25,7 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="EFxceptions.Core" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.*" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.*" />
   </ItemGroup>

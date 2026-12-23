@@ -5,14 +5,12 @@ namespace Omniport.PostgreSql.Interceptors
 {
     public class DateTimeOffsetTruncationInterceptor : DbCommandInterceptor
     {
-        private const int MicrosecondPrecisionTicks = 10;
-
         public override InterceptionResult<DbDataReader> ReaderExecuting(
             DbCommand command,
             CommandEventData eventData,
             InterceptionResult<DbDataReader> result)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.ReaderExecuting(command, eventData, result);
         }
@@ -23,7 +21,7 @@ namespace Omniport.PostgreSql.Interceptors
             InterceptionResult<DbDataReader> result,
             CancellationToken cancellationToken = default)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
@@ -33,7 +31,7 @@ namespace Omniport.PostgreSql.Interceptors
             CommandEventData eventData,
             InterceptionResult<int> result)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.NonQueryExecuting(command, eventData, result);
         }
@@ -44,7 +42,7 @@ namespace Omniport.PostgreSql.Interceptors
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
@@ -54,7 +52,7 @@ namespace Omniport.PostgreSql.Interceptors
             CommandEventData eventData,
             InterceptionResult<object> result)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.ScalarExecuting(command, eventData, result);
         }
@@ -65,29 +63,21 @@ namespace Omniport.PostgreSql.Interceptors
             InterceptionResult<object> result,
             CancellationToken cancellationToken = default)
         {
-            ConvertDateTimeOffsetParameters(command);
+            TruncateDateTimeOffsetParameters(command);
 
             return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
         }
 
-        private static void ConvertDateTimeOffsetParameters(DbCommand command)
+        private static void TruncateDateTimeOffsetParameters(DbCommand command)
         {
             foreach (DbParameter parameter in command.Parameters)
             {
                 if (parameter.Value is DateTimeOffset dateTimeOffset)
                 {
-                    parameter.Value = ConvertToTimestamptz(dateTimeOffset);
+                    // timestamptz holds an instant, and Npgsql refuses to write any offset but zero.
+                    parameter.Value = dateTimeOffset.TruncateToMicroseconds().ToUniversalTime();
                 }
             }
-        }
-
-        private static DateTimeOffset ConvertToTimestamptz(DateTimeOffset dateTimeOffset)
-        {
-            long truncatedTicks =
-                dateTimeOffset.Ticks - (dateTimeOffset.Ticks % MicrosecondPrecisionTicks);
-
-            // Npgsql refuses any other offset than UTC. The moment in time stays the same.
-            return new DateTimeOffset(truncatedTicks, dateTimeOffset.Offset).ToUniversalTime();
         }
     }
 }

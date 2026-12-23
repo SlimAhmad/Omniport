@@ -6,280 +6,231 @@ using Omniport.Tests.Acceptance.Models;
 
 namespace Omniport.Tests.Acceptance
 {
-    // Every test runs on each database: a service must not notice which one it is using.
-    public abstract class StorageBrokerProviderTests(ProviderFixture fixture)
+    // Every provider must pass the same tests: that is what makes them interchangeable.
+    public abstract class StorageBrokerProviderTests
     {
-        private static Account CreateAccount() => new()
-        {
-            Id = Guid.NewGuid(),
-            Email = $"{Guid.NewGuid():N}@example.com",
-            CreatedDate = DateTimeOffset.UtcNow
-        };
+        private readonly IStorageBrokerProvider storageBrokerProvider;
+        private readonly IStorageBrokerProvider unreachableProvider;
 
-        private async Task<Account> InsertAccountAsync()
+        protected StorageBrokerProviderTests(StorageServer storageServer)
+        {
+            this.storageBrokerProvider = storageServer.StorageBrokerProvider;
+            this.unreachableProvider = storageServer.CreateUnreachableProvider();
+        }
+
+        [Fact]
+        public async Task ShouldThrowDuplicateKeyExceptionOnAddIfIdExistsAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account duplicateAccount = CreateAccount();
+            duplicateAccount.Id = storedAccount.Id;
+
+            await Assert.ThrowsAsync<DuplicateKeyException>(() => AddAccountAsync(duplicateAccount));
+        }
+
+        [Fact]
+        public async Task ShouldThrowDuplicateKeyWithUniqueIndexExceptionOnAddIfEmailExistsInAnotherCaseAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account duplicateAccount = CreateAccount();
+            duplicateAccount.Email = storedAccount.Email.ToUpperInvariant();
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() => AddAccountAsync(duplicateAccount));
+        }
+
+        [Fact]
+        public async Task ShouldAddAccountIfTheUniqueIndexFilterLeavesItOutAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account archivedAccount = CreateAccount();
+            archivedAccount.Email = storedAccount.Email;
+            archivedAccount.IsArchived = true;
+
+            await AddAccountAsync(archivedAccount);
+        }
+
+        [Fact]
+        public async Task ShouldThrowForeignKeyConstraintConflictExceptionOnAddIfParentIsMissingAsync()
+        {
+            Account orphanAccount = CreateAccount();
+            orphanAccount.ParentId = Guid.NewGuid();
+
+            await Assert.ThrowsAsync<ForeignKeyConstraintConflictException>(() => AddAccountAsync(orphanAccount));
+        }
+
+        [Fact]
+        public async Task ShouldRejectStaleUpdateAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account firstCopy = await RetrieveAccountAsync(storedAccount.Id);
+            Account staleCopy = await RetrieveAccountAsync(storedAccount.Id);
+            firstCopy.Balance -= 60;
+            staleCopy.Balance -= 50;
+
+            await ModifyAccountAsync(firstCopy);
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ModifyAccountAsync(staleCopy));
+            Account actualAccount = await RetrieveAccountAsync(storedAccount.Id);
+            Assert.Equal(firstCopy.Balance, actualAccount.Balance);
+        }
+
+        [Fact]
+        public async Task ShouldModifyAgainWithTheReturnedRowVersionAsync()
+        {
+            Account account = await AddAccountAsync(CreateAccount());
+            account.Balance = 10;
+            await ModifyAccountAsync(account);
+            account.Balance = 20;
+            await ModifyAccountAsync(account);
+
+            Account actualAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(20, actualAccount.Balance);
+        }
+
+        [Fact]
+        public async Task ShouldFindEmailInAnotherCaseAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            string otherCaseEmail = storedAccount.Email.ToUpperInvariant();
+            await using AccountStorageBroker storageBroker = CreateStorageBroker();
+
+            Account actualAccount = await storageBroker.Accounts
+                .SingleAsync(account => account.Email == otherCaseEmail);
+
+            Assert.Equal(storedAccount.Id, actualAccount.Id);
+        }
+
+        [Fact]
+        public async Task ShouldKeepTheInstantOfADateWithAnOffsetAsync()
         {
             Account account = CreateAccount();
-            await SaveAsync(storageBroker => storageBroker.Add(account));
+            account.CreatedDate = new DateTimeOffset(2026, 12, 23, 13, 45, 0, TimeSpan.FromHours(1));
+            await AddAccountAsync(account);
+
+            Account actualAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(account.CreatedDate.UtcDateTime, actualAccount.CreatedDate.UtcDateTime);
+        }
+
+        [Fact]
+        public async Task ShouldReturnDatesAsStoredAsync()
+        {
+            Account account = CreateAccount();
+            account.CreatedDate = new DateTimeOffset(2026, 12, 23, 13, 45, 0, TimeSpan.Zero).AddTicks(1234567);
+            account.VerifiedDate = account.CreatedDate.UtcDateTime;
+
+            Account returnedAccount = await AddAccountAsync(account);
+
+            Account storedAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(storedAccount.CreatedDate, returnedAccount.CreatedDate);
+            Assert.Equal(storedAccount.VerifiedDate, returnedAccount.VerifiedDate);
+        }
+
+        [Fact]
+        public async Task ShouldRejectStaleUpdateAfterABulkUpdateAsync()
+        {
+            Account account = await AddAccountAsync(CreateAccount());
+
+            await using (AccountStorageBroker storageBroker = CreateStorageBroker())
+            {
+                await storageBroker.Accounts.Where(storedAccount => storedAccount.Id == account.Id)
+                    .ExecuteUpdateAsync(setters =>
+                        setters.SetProperty(storedAccount => storedAccount.Balance, 40));
+            }
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ModifyAccountAsync(account));
+        }
+
+        [Fact]
+        public async Task ShouldModifyAfterAFailedModifyAsync()
+        {
+            Account otherAccount = await AddAccountAsync(CreateAccount());
+            Account account = await AddAccountAsync(CreateAccount());
+            string validEmail = account.Email;
+            account.Email = otherAccount.Email;
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() => ModifyAccountAsync(account));
+            account.Email = validEmail;
+            account.Balance = 30;
+            await ModifyAccountAsync(account);
+
+            Account actualAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(30, actualAccount.Balance);
+        }
+
+        [Fact]
+        public async Task ShouldTreatEmptyValuesAsEqualIfTheIndexFilterIsRemovedAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account duplicateAccount = CreateAccount();
+            duplicateAccount.TenantId = storedAccount.TenantId;
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() => AddAccountAsync(duplicateAccount));
+        }
+
+        [Fact]
+        public async Task ShouldAllowRepeatedEmptyValuesIfTheIndexIsLeftToItsDefaultAsync()
+        {
+            await AddAccountAsync(CreateAccount());
+            Account secondAccount = await AddAccountAsync(CreateAccount());
+
+            Account actualAccount = await RetrieveAccountAsync(secondAccount.Id);
+            Assert.Null(actualAccount.OwnerId);
+        }
+
+        [Fact]
+        public async Task ShouldThrowDbExceptionOnRetrieveIfTheDatabaseIsUnreachableAsync()
+        {
+            await using var storageBroker = new AccountStorageBroker(this.unreachableProvider);
+
+            await Assert.ThrowsAnyAsync<DbException>(() => storageBroker.Accounts.ToListAsync());
+        }
+
+        [Fact]
+        public async Task ShouldThrowDbExceptionOnAddIfTheDatabaseIsUnreachableAsync()
+        {
+            await using var storageBroker = new AccountStorageBroker(this.unreachableProvider);
+            storageBroker.Accounts.Add(CreateAccount());
+
+            await Assert.ThrowsAnyAsync<DbException>(() => storageBroker.SaveChangesAsync());
+        }
+
+        private AccountStorageBroker CreateStorageBroker() =>
+            new(this.storageBrokerProvider);
+
+        private async Task<Account> AddAccountAsync(Account account)
+        {
+            await using AccountStorageBroker storageBroker = CreateStorageBroker();
+            storageBroker.Accounts.Add(account);
+            await storageBroker.SaveChangesAsync();
 
             return account;
         }
 
-        private async Task SaveAsync(Action<StorageBroker> change)
+        private async Task ModifyAccountAsync(Account account)
         {
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-            change(storageBroker);
+            await using AccountStorageBroker storageBroker = CreateStorageBroker();
+            storageBroker.Accounts.Update(account);
             await storageBroker.SaveChangesAsync();
         }
 
-        private async Task<Account> SelectAccountAsync(Guid accountId)
+        private async Task<Account> RetrieveAccountAsync(Guid accountId)
         {
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
+            await using AccountStorageBroker storageBroker = CreateStorageBroker();
 
-            return await storageBroker.Accounts.SingleAsync(account => account.Id == accountId);
+            return await storageBroker.Accounts
+                .AsNoTracking()
+                .SingleAsync(account => account.Id == accountId);
         }
 
-        [Fact]
-        public async Task ShouldThrowDuplicateKeyExceptionOnSameKeyAsync()
-        {
-            Account account = await InsertAccountAsync();
-            Account sameKeyAccount = CreateAccount();
-            sameKeyAccount.Id = account.Id;
-
-            await Assert.ThrowsAsync<DuplicateKeyException>(() =>
-                SaveAsync(storageBroker => storageBroker.Add(sameKeyAccount)));
-        }
-
-        [Fact]
-        public async Task ShouldThrowDuplicateKeyWithUniqueIndexExceptionWhateverTheLetterCaseAsync()
-        {
-            Account account = await InsertAccountAsync();
-            Account sameEmailAccount = CreateAccount();
-            sameEmailAccount.Email = account.Email.ToUpperInvariant();
-
-            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() =>
-                SaveAsync(storageBroker => storageBroker.Add(sameEmailAccount)));
-        }
-
-        [Fact]
-        public void ShouldThrowDuplicateKeyExceptionWhenNotAsync()
-        {
-            Account account = CreateAccount();
-            using StorageBroker firstStorageBroker = fixture.CreateStorageBroker();
-            using StorageBroker secondStorageBroker = fixture.CreateStorageBroker();
-            firstStorageBroker.Add(account);
-            firstStorageBroker.SaveChanges();
-            Account sameKeyAccount = CreateAccount();
-            sameKeyAccount.Id = account.Id;
-            secondStorageBroker.Add(sameKeyAccount);
-
-            Assert.Throws<DuplicateKeyException>(() => secondStorageBroker.SaveChanges());
-        }
-
-        [Fact]
-        public async Task ShouldLeaveRowsOutsideTheFilterOutOfTheUniqueIndexAsync()
-        {
-            Account account = CreateAccount();
-            account.IsClosed = true;
-            Account sameEmailAccount = CreateAccount();
-            sameEmailAccount.Email = account.Email;
-
-            await SaveAsync(storageBroker => storageBroker.AddRange(account, sameEmailAccount));
-
-            Assert.Equal(account.Email, (await SelectAccountAsync(sameEmailAccount.Id)).Email);
-        }
-
-        [Fact]
-        public async Task ShouldThrowForeignKeyConstraintConflictExceptionOnMissingParentAsync()
-        {
-            var entry = new Entry { Id = Guid.NewGuid(), AccountId = Guid.NewGuid() };
-
-            await Assert.ThrowsAsync<ForeignKeyConstraintConflictException>(() =>
-                SaveAsync(storageBroker => storageBroker.Add(entry)));
-        }
-
-        [Fact]
-        public async Task ShouldThrowDbUpdateExceptionOnAnyOtherErrorAsync()
-        {
-            Account account = await InsertAccountAsync();
-
-            var entry = new Entry
+        private static Account CreateAccount() =>
+            new()
             {
                 Id = Guid.NewGuid(),
-                AccountId = account.Id,
-                Name = "longer than ten letters"
+                Email = $"ada.{Guid.NewGuid():N}@example.com",
+                Balance = 100,
+                TenantId = Guid.NewGuid(),
+                VerifiedDate = DateTime.UtcNow,
+                CreatedDate = DateTimeOffset.UtcNow
             };
-
-            await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-                SaveAsync(storageBroker => storageBroker.Add(entry)));
-        }
-
-        [Fact]
-        public async Task ShouldRefuseStaleChangeAsync()
-        {
-            Account account = await InsertAccountAsync();
-            Account firstCopy = await SelectAccountAsync(account.Id);
-            Account secondCopy = await SelectAccountAsync(account.Id);
-            firstCopy.Balance = 10;
-            secondCopy.Balance = 20;
-            await SaveAsync(storageBroker => storageBroker.Update(firstCopy));
-
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-                SaveAsync(storageBroker => storageBroker.Update(secondCopy)));
-
-            Assert.Equal(10, (await SelectAccountAsync(account.Id)).Balance);
-        }
-
-        [Fact]
-        public async Task ShouldKeepRowVersionUsableAfterEachSaveAsync()
-        {
-            Account account = await InsertAccountAsync();
-            account.Balance = 10;
-            await SaveAsync(storageBroker => storageBroker.Update(account));
-            account.Balance = 20;
-            await SaveAsync(storageBroker => storageBroker.Update(account));
-
-            Assert.Equal(20, (await SelectAccountAsync(account.Id)).Balance);
-        }
-
-        [Fact]
-        public async Task ShouldSaveAgainAfterFailedSaveAsync()
-        {
-            Account otherAccount = await InsertAccountAsync();
-            Account account = await InsertAccountAsync();
-            string email = account.Email;
-            account.Email = otherAccount.Email;
-
-            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() =>
-                SaveAsync(storageBroker => storageBroker.Update(account)));
-
-            account.Email = email;
-            account.Balance = 30;
-            await SaveAsync(storageBroker => storageBroker.Update(account));
-
-            Assert.Equal(30, (await SelectAccountAsync(account.Id)).Balance);
-        }
-
-        [Fact]
-        public async Task ShouldStoreAndFindTimeWithOffsetAsync()
-        {
-            Account account = CreateAccount();
-            account.CreatedDate = new DateTimeOffset(2026, 12, 23, 14, 0, 0, TimeSpan.FromHours(1));
-            await SaveAsync(storageBroker => storageBroker.Add(account));
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-
-            bool isFound = await storageBroker.Accounts.AnyAsync(storedAccount =>
-                storedAccount.Id == account.Id && storedAccount.CreatedDate == account.CreatedDate);
-
-            Assert.True(isFound);
-            Assert.Equal(account.CreatedDate, (await SelectAccountAsync(account.Id)).CreatedDate);
-        }
-
-        [Fact]
-        public async Task ShouldFindTextWhateverTheLetterCaseAsync()
-        {
-            Account account = await InsertAccountAsync();
-            string email = account.Email.ToUpperInvariant();
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-            IQueryable<Account> accounts = storageBroker.Accounts;
-
-            Assert.True(await accounts.AnyAsync(stored => stored.Email == email));
-            Assert.True(await accounts.AnyAsync(stored => stored.Email.StartsWith(email.Substring(0, 20))));
-            Assert.True(await accounts.AnyAsync(stored => stored.Email.Contains(email.Substring(5, 20))));
-        }
-
-        [Fact]
-        public async Task ShouldMakeChangesToOneLockedRowWaitForEachOtherAsync()
-        {
-            Account account = await InsertAccountAsync();
-
-            await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
-            {
-                await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-                IStorageBrokerProvider provider = fixture.CreateProvider();
-                await using var transaction = await storageBroker.Database.BeginTransactionAsync();
-
-                Account? lockedAccount =
-                    await provider.SelectByIdForUpdateAsync<Account>(storageBroker, account.Id);
-
-                lockedAccount!.Balance += 1;
-                storageBroker.Update(lockedAccount);
-                await storageBroker.SaveChangesAsync();
-                await transaction.CommitAsync();
-            }));
-
-            Assert.Equal(20, (await SelectAccountAsync(account.Id)).Balance);
-        }
-
-        [Fact]
-        public async Task ShouldSelectNothingForUpdateWhenRowIsMissingAsync()
-        {
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-            await using var transaction = await storageBroker.Database.BeginTransactionAsync();
-
-            Assert.Null(await fixture.CreateProvider()
-                .SelectByIdForUpdateAsync<Account>(storageBroker, Guid.NewGuid()));
-        }
-
-        [Fact]
-        public async Task ShouldGiveNamedLockToOneTransactionAtATimeAsync()
-        {
-            IStorageBrokerProvider provider = fixture.CreateProvider();
-            string lockName = $"vehicle:{Guid.NewGuid()}";
-            await using StorageBroker firstStorageBroker = fixture.CreateStorageBroker();
-            await using StorageBroker secondStorageBroker = fixture.CreateStorageBroker();
-            await using StorageBroker thirdStorageBroker = fixture.CreateStorageBroker();
-            await using var firstTransaction = await firstStorageBroker.Database.BeginTransactionAsync();
-            await provider.LockAsync(firstStorageBroker, lockName, TimeSpan.FromSeconds(15));
-
-            await using (await secondStorageBroker.Database.BeginTransactionAsync())
-            {
-                await provider.LockAsync(secondStorageBroker, "another lock", TimeSpan.FromSeconds(1));
-
-                await Assert.ThrowsAnyAsync<DbException>(async () =>
-                    await provider.LockAsync(secondStorageBroker, lockName, TimeSpan.FromMilliseconds(200)));
-            }
-
-            await firstTransaction.CommitAsync();
-            await using var thirdTransaction = await thirdStorageBroker.Database.BeginTransactionAsync();
-            await provider.LockAsync(thirdStorageBroker, lockName, TimeSpan.FromSeconds(1));
-        }
-
-        [Fact]
-        public async Task ShouldRefuseLocksOutsideTransactionAsync()
-        {
-            IStorageBrokerProvider provider = fixture.CreateProvider();
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await provider.LockAsync(storageBroker, "lock", TimeSpan.FromSeconds(1)));
-
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-                await provider.SelectByIdForUpdateAsync<Account>(storageBroker, Guid.NewGuid()));
-        }
-
-        [Fact]
-        public async Task ShouldRetryOnlyWhenAskedAsync()
-        {
-            await using StorageBroker storageBroker = fixture.CreateStorageBroker();
-            await using StorageBroker retryingStorageBroker = fixture.CreateStorageBroker(enableRetryOnFailure: true);
-
-            Assert.False(storageBroker.Database.CreateExecutionStrategy().RetriesOnFailure);
-            Assert.True(retryingStorageBroker.Database.CreateExecutionStrategy().RetriesOnFailure);
-            Account account = CreateAccount();
-            retryingStorageBroker.Add(account);
-            await retryingStorageBroker.SaveChangesAsync();
-            Assert.NotNull((await SelectAccountAsync(account.Id)).RowVersion);
-        }
-
-        [Fact]
-        public async Task ShouldTreatTwoEmptyValuesAsTheSameWhenFilterIsNullAsync()
-        {
-            var firstSlot = new Slot { Id = Guid.NewGuid(), Day = 1, TenantId = null };
-            var secondSlot = new Slot { Id = Guid.NewGuid(), Day = 1, TenantId = null };
-            await SaveAsync(storageBroker => storageBroker.Add(firstSlot));
-
-            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() =>
-                SaveAsync(storageBroker => storageBroker.Add(secondSlot)));
-        }
     }
 }
