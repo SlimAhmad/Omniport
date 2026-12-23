@@ -1,11 +1,17 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Omniport.SqlServer.ExecutionStrategies;
+using Omniport.SqlServer.Translators;
 
 namespace Omniport.SqlServer
 {
-    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider
+    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorTranslator
     {
         private readonly string connectionString;
         private readonly string migrationsAssembly;
+        private readonly bool enableRetryOnFailure;
+        private readonly int maxRetryCount;
+        private readonly TimeSpan maxRetryDelay;
 
         public SqlServerStorageBrokerProvider(
             string connectionString,
@@ -34,17 +40,33 @@ namespace Omniport.SqlServer
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
+            this.enableRetryOnFailure = enableRetryOnFailure;
+            this.maxRetryCount = maxRetryCount;
+            this.maxRetryDelay = maxRetryDelay;
         }
 
         public void Configure(DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.UseSqlServer(
                 this.connectionString,
-                sqlOptions => sqlOptions.MigrationsAssembly(this.migrationsAssembly));
+                sqlOptions =>
+                    sqlOptions.MigrationsAssembly(this.migrationsAssembly)
+                        .ExecutionStrategy(CreateExecutionStrategy));
 
         public void ConfigureModel(ModelBuilder modelBuilder)
         { }
 
         public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         { }
+
+        public Exception Translate(DbUpdateException dbUpdateException) =>
+            SqlServerErrorTranslator.Translate(dbUpdateException);
+
+        // Without retry, the provider's own strategy would hide an outage inside InvalidOperationException.
+        private IExecutionStrategy CreateExecutionStrategy(ExecutionStrategyDependencies dependencies)
+        {
+            return this.enableRetryOnFailure
+                ? new SqlServerRetryStrategy(dependencies, this.maxRetryCount, this.maxRetryDelay)
+                : new NonRetryingExecutionStrategy(dependencies);
+        }
     }
 }

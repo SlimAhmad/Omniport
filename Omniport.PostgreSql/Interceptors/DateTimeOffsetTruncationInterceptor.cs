@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Omniport.PostgreSql.Interceptors
 {
+    // Makes each date one that timestamptz accepts: in UTC, and no finer than a microsecond.
     public class DateTimeOffsetTruncationInterceptor : DbCommandInterceptor
     {
         private const int MicrosecondPrecisionTicks = 10;
@@ -49,13 +50,34 @@ namespace Omniport.PostgreSql.Interceptors
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
         private static void TruncateDateTimeOffsetParameters(DbCommand command)
         {
             foreach (DbParameter parameter in command.Parameters)
             {
                 if (parameter.Value is DateTimeOffset dateTimeOffset)
                 {
-                    parameter.Value = TruncateToMicroseconds(dateTimeOffset);
+                    parameter.Value = TruncateToMicroseconds(dateTimeOffset.ToUniversalTime());
                 }
             }
         }

@@ -31,9 +31,9 @@ Abstraction Libraries (SPAL).
 
 | Package | Purpose |
 |---|---|
-| [`Omniport`](Omniport) | The shared contract (`IStorageBrokerProvider`, `TargetServerType`). Every other package depends on it. Kept small and stable — a breaking change here is a breaking change everywhere. |
+| [`Omniport`](Omniport) | The shared contract (`IStorageBrokerProvider`, `TargetServerType`), `OmniportContext` and `StorageBrokerProviderFactory`. Every other package depends on it. Kept small and stable — a breaking change here is a breaking change everywhere. |
 | [`Omniport.SqlServer`](Omniport.SqlServer) | SQL Server provider (`Microsoft.EntityFrameworkCore.SqlServer`). |
-| [`Omniport.PostgreSql`](Omniport.PostgreSql) | PostgreSQL provider (`Npgsql.EntityFrameworkCore.PostgreSQL`), plus a `DateTimeOffsetTruncationInterceptor` that handles the Postgres `timestamptz` precision mismatch against .NET's `DateTimeOffset`. |
+| [`Omniport.PostgreSql`](Omniport.PostgreSql) | PostgreSQL provider (`Npgsql.EntityFrameworkCore.PostgreSQL`), plus what makes a model written for SQL Server behave the same on PostgreSQL (see [Provider-specific notes](#5-provider-specific-notes)). |
 | [`Omniport.Cosmos`](Omniport.Cosmos) | Cosmos DB provider (`Microsoft.EntityFrameworkCore.Cosmos`), with local-emulator support via `CosmosStorageBrokerOptions`. |
 | [`Omniport.MongoDb`](Omniport.MongoDb) | MongoDB provider (`MongoDB.EntityFrameworkCore`), with local-instance support via `MongoDbStorageBrokerOptions`. |
 
@@ -51,8 +51,8 @@ dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
 Pin exact versions in consuming services — don't float:
 
 ```xml
-<PackageReference Include="Omniport" Version="1.0.0" />
-<PackageReference Include="Omniport.SqlServer" Version="1.0.0" />
+<PackageReference Include="Omniport" Version="1.1.0" />
+<PackageReference Include="Omniport.SqlServer" Version="1.1.0" />
 ```
 
 ## Usage
@@ -60,25 +60,13 @@ Pin exact versions in consuming services — don't float:
 ### 1. `StorageBroker` — delegate provider config to Omniport
 
 ```csharp
-public partial class StorageBroker : EFxceptionsContext, IStorageBroker
+public partial class StorageBroker : OmniportContext, IStorageBroker
 {
     private readonly IStorageBrokerProvider storageBrokerProvider;
 
     public StorageBroker(IStorageBrokerProvider storageBrokerProvider)
-    {
-        this.storageBrokerProvider = storageBrokerProvider;
-
-        // Cosmos and MongoDB are schemaless — no relational migration history.
-        if (storageBrokerProvider is CosmosStorageBrokerProvider
-            || storageBrokerProvider is MongoDbStorageBrokerProvider)
-        {
-            this.Database.EnsureCreated();
-        }
-        else
-        {
-            this.Database.Migrate();
-        }
-    }
+        : base(storageBrokerProvider) =>
+            this.storageBrokerProvider = storageBrokerProvider;
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         this.storageBrokerProvider.Configure(optionsBuilder);
@@ -95,38 +83,74 @@ public partial class StorageBroker : EFxceptionsContext, IStorageBroker
 }
 ```
 
+`OmniportContext` takes the place of `EFxceptionsContext`, which understands SQL
+Server errors only. It throws the same EFxceptions types (`DuplicateKeyException`,
+`DuplicateKeyWithUniqueIndexException`, `ForeignKeyConstraintConflictException`,
+...) on both SQL Server and PostgreSQL. For errors that have no such type, catch
+`System.Data.Common.DbException` in your services rather than `SqlException`: it is
+the parent of both providers' errors.
+
+Apply migrations once at startup, not in the broker's constructor. For Cosmos and
+MongoDB, which have no migrations, call `Database.EnsureCreatedAsync()` there instead:
+
+```csharp
+var app = builder.Build();
+
+await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<StorageBroker>().Database.MigrateAsync();
+}
+```
+
 ### 2. `Program.cs` — pick a provider from config
 
 ```csharp
-string backend = builder.Configuration["Storage:Backend"]; // "SqlServer" | "Postgres" | "Cosmos" | "MongoDb"
 string connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-string migrationsAssembly = $"YourService.{backend}";
 
-builder.Services.AddSingleton<IStorageBrokerProvider>(_ => backend switch
-{
-    "SqlServer" => new SqlServerStorageBrokerProvider(connectionString, migrationsAssembly),
-    "Postgres"  => new PostgreSqlStorageBrokerProvider(connectionString, migrationsAssembly),
-    "Cosmos"    => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
+IStorageBrokerProvider storageBrokerProvider = StorageBrokerProviderFactory.Create(
+    storageBackend: builder.Configuration["Storage:Backend"],
+    storageBrokerProviders: new Dictionary<string, Func<IStorageBrokerProvider>>
     {
-        ConnectionString = connectionString,
-        DatabaseName = builder.Configuration["Storage:Cosmos:DatabaseName"],
-        TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
-            ? TargetServerType.Local
-            : TargetServerType.Remote
-    }),
-    "MongoDb"   => new MongoDbStorageBrokerProvider(new MongoDbStorageBrokerOptions
-    {
-        ConnectionString = connectionString,
-        DatabaseName = builder.Configuration["Storage:MongoDb:DatabaseName"],
-        TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
-            ? TargetServerType.Local
-            : TargetServerType.Remote
-    }),
-    _ => throw new NotSupportedException($"Unsupported storage backend: {backend}")
-});
+        ["SqlServer"] = () => new SqlServerStorageBrokerProvider(
+            connectionString,
+            migrationsAssembly: "YourService.SqlServer",
+            enableRetryOnFailure: true),
 
+        ["PostgreSql"] = () => new PostgreSqlStorageBrokerProvider(
+            connectionString,
+            migrationsAssembly: "YourService.PostgreSql",
+            enableRetryOnFailure: true),
+
+        ["Cosmos"] = () => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
+        {
+            ConnectionString = connectionString,
+            DatabaseName = builder.Configuration["Storage:Cosmos:DatabaseName"],
+            TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
+                ? TargetServerType.Local
+                : TargetServerType.Remote
+        }),
+
+        ["MongoDb"] = () => new MongoDbStorageBrokerProvider(new MongoDbStorageBrokerOptions
+        {
+            ConnectionString = connectionString,
+            DatabaseName = builder.Configuration["Storage:MongoDb:DatabaseName"],
+            TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
+                ? TargetServerType.Local
+                : TargetServerType.Remote
+        })
+    });
+
+builder.Services.AddSingleton(storageBrokerProvider);
 builder.Services.AddDbContext<StorageBroker>();
 ```
+
+List only the backends the service supports. A missing or misspelled
+`Storage:Backend` stops the service at startup with an error that names the valid
+values.
+
+`enableRetryOnFailure` is off unless you ask for it. EF Core does not allow retry
+together with transactions you begin yourself, so leave it off in a service that
+opens its own. Once retries run out, the database's own error is thrown.
 
 ### 3. `appsettings.json`
 
@@ -151,7 +175,7 @@ Nothing else in the microservice changes.
 
 Cosmos and MongoDB are schemaless — they don't support `dotnet ef migrations`.
 Provisioning happens via `Database.EnsureCreated()` at startup instead (see
-the `StorageBroker` snippet above).
+section 1 above).
 
 For SQL Server and PostgreSQL, each relational provider project in the
 **consuming microservice's own repo** needs a design-time factory so
@@ -186,10 +210,22 @@ stale/uninitialized database.
 
 ### 5. Provider-specific notes
 
-**PostgreSQL** — `ConfigureConventions` maps `DateTimeOffset` to
-`timestamptz` at microsecond precision, and `DateTimeOffsetTruncationInterceptor`
-truncates outgoing `DateTimeOffset` parameters to match, since Postgres
-`timestamptz` doesn't carry the full precision .NET's `DateTimeOffset` does.
+**PostgreSQL** — the provider carries these SQL Server behaviours over. Call
+`ConfigureModel` last in `OnModelCreating`, so that it sees the whole model:
+
+| In your model | On PostgreSQL |
+|---|---|
+| `DateTimeOffset` | Stored as `timestamptz` in microseconds. Dates sent to the database are converted to UTC first, because `timestamptz` accepts nothing else. |
+| `byte[]` with `IsRowVersion()` | A `bytea` column. Omniport writes a new value on every insert and update, so two people changing the same record still get `DbUpdateConcurrencyException`. `ExecuteUpdate` and raw SQL bypass this. |
+| Unique index with `HasFilter(null)` | `NULLS NOT DISTINCT` (PostgreSQL 15 or later), so empty values count as equal. |
+| `HasFilter("[Name] IS NOT NULL")` | Square brackets become double quotes, and `[IsMain] = 1` on a `bool` becomes `"IsMain" = TRUE`. Other SQL Server syntax in a filter is not translated. |
+
+Not carried over: `HasColumnType("nvarchar(max)")` (leave it out, since it is the
+default for `string` on SQL Server), raw SQL, and comparing text without regard to
+capitals, which SQL Server does by default and PostgreSQL does not.
+
+Upgrading from 1.0.0 on PostgreSQL: add a migration if your model has row versions,
+filtered indexes or unique indexes with `HasFilter(null)`.
 
 **Cosmos DB** — entities need a partition key configured per-entity in the
 **microservice's** `OnModelCreating`, since only the microservice knows its

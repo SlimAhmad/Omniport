@@ -1,12 +1,18 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Omniport.PostgreSql.ExecutionStrategies;
 using Omniport.PostgreSql.Interceptors;
+using Omniport.PostgreSql.Translators;
 
 namespace Omniport.PostgreSql
 {
-    public class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider
+    public class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorTranslator
     {
         private readonly string connectionString;
         private readonly string migrationsAssembly;
+        private readonly bool enableRetryOnFailure;
+        private readonly int maxRetryCount;
+        private readonly TimeSpan maxRetryDelay;
 
         public PostgreSqlStorageBrokerProvider(
             string connectionString,
@@ -35,20 +41,36 @@ namespace Omniport.PostgreSql
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
+            this.enableRetryOnFailure = enableRetryOnFailure;
+            this.maxRetryCount = maxRetryCount;
+            this.maxRetryDelay = maxRetryDelay;
         }
 
         public void Configure(DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.UseNpgsql(
                 this.connectionString,
-                npgsqlOptions => npgsqlOptions.MigrationsAssembly(this.migrationsAssembly))
-                .AddInterceptors(new DateTimeOffsetTruncationInterceptor());
+                npgsqlOptions =>
+                    npgsqlOptions.MigrationsAssembly(this.migrationsAssembly)
+                        .ExecutionStrategy(CreateExecutionStrategy))
+                .AddInterceptors(new DateTimeOffsetTruncationInterceptor(), new RowVersionInterceptor());
 
-        public void ConfigureModel(ModelBuilder modelBuilder)
-        { }
+        public void ConfigureModel(ModelBuilder modelBuilder) =>
+            PostgreSqlModelConfigurator.Configure(modelBuilder.Model);
 
         public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
             configurationBuilder.Properties<DateTimeOffset>()
                 .HaveColumnType("timestamptz")
                 .HavePrecision(6);
+
+        public Exception Translate(DbUpdateException dbUpdateException) =>
+            PostgreSqlErrorTranslator.Translate(dbUpdateException);
+
+        // Without retry, the provider's own strategy would hide an outage inside InvalidOperationException.
+        private IExecutionStrategy CreateExecutionStrategy(ExecutionStrategyDependencies dependencies)
+        {
+            return this.enableRetryOnFailure
+                ? new PostgreSqlRetryStrategy(dependencies, this.maxRetryCount, this.maxRetryDelay)
+                : new NonRetryingExecutionStrategy(dependencies);
+        }
     }
 }
