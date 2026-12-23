@@ -52,7 +52,10 @@ namespace Omniport.PostgreSql
                 npgsqlOptions =>
                     npgsqlOptions.MigrationsAssembly(this.migrationsAssembly)
                         .ExecutionStrategy(CreateExecutionStrategy))
-                .AddInterceptors(new DateTimeOffsetTruncationInterceptor(), new RowVersionInterceptor());
+                .AddInterceptors(
+                    new DateTimeOffsetTruncationInterceptor(),
+                    new StoredPrecisionInterceptor(),
+                    new RowVersionInterceptor());
 
         public void ConfigureModel(ModelBuilder modelBuilder) =>
             PostgreSqlModelConfigurator.Configure(modelBuilder.Model);

@@ -215,7 +215,7 @@ stale/uninitialized database.
 
 | In your model | On PostgreSQL |
 |---|---|
-| `DateTimeOffset` | Stored as `timestamptz` in microseconds. Dates sent to the database are converted to UTC first, because `timestamptz` accepts nothing else. |
+| `DateTimeOffset` | Stored as `timestamptz` in microseconds. Dates sent to the database are converted to UTC first, because `timestamptz` accepts nothing else. A saved object gets its dates cut to the microsecond, so it matches a later read. |
 | `byte[]` with `IsRowVersion()` | A `bytea` column. Omniport writes a new value on every insert and update, so two people changing the same record still get `DbUpdateConcurrencyException`. `ExecuteUpdate` and raw SQL bypass this. |
 | Unique index with `HasFilter(null)` | `NULLS NOT DISTINCT` (PostgreSQL 15 or later), so empty values count as equal. |
 | `HasFilter("[Name] IS NOT NULL")` | Square brackets become double quotes, and `[IsMain] = 1` on a `bool` becomes `"IsMain" = TRUE`. Other SQL Server syntax in a filter is not translated. |
