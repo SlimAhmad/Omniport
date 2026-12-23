@@ -1,59 +1,36 @@
+using System.Data.Common;
+using EFxceptions.Brokers.DbErrors;
+using EFxceptions.Core;
+using EFxceptions.Services;
 using Microsoft.EntityFrameworkCore;
+using Omniport.Brokers.StorageErrors;
+using Omniport.Services.StorageErrors;
 
 namespace Omniport
 {
-    // Takes the place of EFxceptionsContext, which understands SQL Server errors only. It throws the same
-    // EFxceptions types, whichever provider is in use.
-    public abstract class OmniportContext : DbContext
+    /// <summary>
+    /// The base for a StorageBroker that can run on any Omniport relational provider. It throws the
+    /// same EFxceptions as EFxceptionsContext does, on SQL Server and on PostgreSQL.
+    /// </summary>
+    public abstract class OmniportContext : DbContextBase<DbException>
     {
         protected OmniportContext(IStorageBrokerProvider storageBrokerProvider) =>
             this.StorageBrokerProvider = storageBrokerProvider;
 
         protected IStorageBrokerProvider StorageBrokerProvider { get; }
 
-        // DbContext's parameterless overloads call these two, so every save passes through here once.
-        public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        {
-            try
-            {
-                return base.SaveChanges(acceptAllChangesOnSuccess);
-            }
-            catch (DbUpdateException dbUpdateException)
-                when (TryTranslate(dbUpdateException, out Exception translatedException))
-            {
-                throw translatedException;
-            }
-        }
+        // The base constructor calls these two before StorageBrokerProvider is set, so it is read on use.
+        protected override IDbErrorBroker<DbException> CreateErrorBroker() =>
+            new StorageErrorBroker(() => this.StorageBrokerProvider);
 
-        public override async Task<int> SaveChangesAsync(
-            bool acceptAllChangesOnSuccess,
-            CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-            }
-            catch (DbUpdateException dbUpdateException)
-                when (TryTranslate(dbUpdateException, out Exception translatedException))
-            {
-                throw translatedException;
-            }
-        }
+        protected override IEFxceptionService CreateEFxceptionService(
+            IDbErrorBroker<DbException> errorBroker) =>
+                new StorageErrorService(errorBroker);
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
             this.StorageBrokerProvider.Configure(optionsBuilder);
 
         protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
             this.StorageBrokerProvider.ConfigureConventions(configurationBuilder);
-
-        private bool TryTranslate(DbUpdateException dbUpdateException, out Exception translatedException)
-        {
-            var storageErrorTranslator = this.StorageBrokerProvider as IStorageErrorTranslator;
-
-            translatedException =
-                storageErrorTranslator?.Translate(dbUpdateException) ?? dbUpdateException;
-
-            return ReferenceEquals(translatedException, dbUpdateException) is false;
-        }
     }
 }

@@ -1,13 +1,14 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 using Omniport.PostgreSql.Conventions;
 using Omniport.PostgreSql.ExecutionStrategies;
 using Omniport.PostgreSql.Interceptors;
-using Omniport.PostgreSql.Translators;
 
 namespace Omniport.PostgreSql
 {
-    public class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorTranslator
+    public class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
     {
         private readonly string connectionString;
         private readonly string migrationsAssembly;
@@ -21,6 +22,10 @@ namespace Omniport.PostgreSql
             : this(connectionString, migrationsAssembly, isRetryOnFailureEnabled: false)
         { }
 
+        /// <param name="isRetryOnFailureEnabled">
+        /// Retries transient failures. Leave it off in a service that opens its own transactions, which
+        /// EF Core refuses to combine with retries.
+        /// </param>
         public PostgreSqlStorageBrokerProvider(
             string connectionString,
             string migrationsAssembly,
@@ -55,7 +60,7 @@ namespace Omniport.PostgreSql
                         .ExecutionStrategy(CreateExecutionStrategy))
                 .AddInterceptors(
                     new DateTimeOffsetTruncationInterceptor(),
-                    new StoredPrecisionInterceptor());
+                    new EntityDateTruncationInterceptor());
 
         public void ConfigureModel(ModelBuilder modelBuilder)
         { }
@@ -69,8 +74,10 @@ namespace Omniport.PostgreSql
             configurationBuilder.Conventions.Add(_ => new PostgreSqlModelConvention());
         }
 
-        public Exception Translate(DbUpdateException dbUpdateException) =>
-            PostgreSqlErrorTranslator.Translate(dbUpdateException);
+        public int GetErrorCode(DbException dbException) =>
+            dbException is PostgresException postgresException
+                ? PostgreSqlErrorCodes.ToSqlServerErrorCode(postgresException)
+                : PostgreSqlErrorCodes.Unknown;
 
         // Without retry, the provider's own strategy would hide an outage inside InvalidOperationException.
         private IExecutionStrategy CreateExecutionStrategy(ExecutionStrategyDependencies dependencies)

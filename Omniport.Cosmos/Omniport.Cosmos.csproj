@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Omniport.Cosmos</PackageId>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>Cosmos DB storage broker provider for Omniport.</Description>
   </PropertyGroup>

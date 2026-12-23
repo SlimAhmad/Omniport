@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Omniport</PackageId>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>Shared contract for the Omniport Standardized Provider Abstraction Library (SPAL) - lets microservices swap SQL Server, PostgreSQL, Cosmos DB, and MongoDB storage backends via configuration only.</Description>
     <Title>Omniport</Title>

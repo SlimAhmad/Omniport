@@ -31,9 +31,9 @@ Abstraction Libraries (SPAL).
 
 | Package | Purpose |
 |---|---|
-| [`Omniport`](Omniport) | The shared contract (`IStorageBrokerProvider`, `TargetServerType`), `OmniportContext` and `StorageBrokerProviderFactory`. Every other package depends on it. Kept small and stable — a breaking change here is a breaking change everywhere. |
+| [`Omniport`](Omniport) | The shared contract (`IStorageBrokerProvider`, `TargetServerType`). Every other package depends on it. Kept small and stable — a breaking change here is a breaking change everywhere. |
 | [`Omniport.SqlServer`](Omniport.SqlServer) | SQL Server provider (`Microsoft.EntityFrameworkCore.SqlServer`). |
-| [`Omniport.PostgreSql`](Omniport.PostgreSql) | PostgreSQL provider (`Npgsql.EntityFrameworkCore.PostgreSQL`), plus what makes a model written for SQL Server behave the same on PostgreSQL (see [Provider-specific notes](#5-provider-specific-notes)). |
+| [`Omniport.PostgreSql`](Omniport.PostgreSql) | PostgreSQL provider (`Npgsql.EntityFrameworkCore.PostgreSQL`), plus a `DateTimeOffsetTruncationInterceptor` that handles the Postgres `timestamptz` precision mismatch against .NET's `DateTimeOffset`. |
 | [`Omniport.Cosmos`](Omniport.Cosmos) | Cosmos DB provider (`Microsoft.EntityFrameworkCore.Cosmos`), with local-emulator support via `CosmosStorageBrokerOptions`. |
 | [`Omniport.MongoDb`](Omniport.MongoDb) | MongoDB provider (`MongoDB.EntityFrameworkCore`), with local-instance support via `MongoDbStorageBrokerOptions`. |
 
@@ -43,6 +43,8 @@ one or two backends.
 
 ## Install
 
+Every package targets .NET 10 (EF Core 10) and .NET 11 (EF Core 11).
+
 ```bash
 dotnet add package Omniport
 dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
@@ -51,13 +53,15 @@ dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
 Pin exact versions in consuming services — don't float:
 
 ```xml
-<PackageReference Include="Omniport" Version="1.1.0" />
-<PackageReference Include="Omniport.SqlServer" Version="1.1.0" />
+<PackageReference Include="Omniport" Version="1.2.0" />
+<PackageReference Include="Omniport.SqlServer" Version="1.2.0" />
 ```
 
 ## Usage
 
 ### 1. `StorageBroker` — delegate provider config to Omniport
+
+On SQL Server and PostgreSQL, inherit from `OmniportContext` instead of `EFxceptionsContext`:
 
 ```csharp
 public partial class StorageBroker : OmniportContext, IStorageBroker
@@ -74,26 +78,21 @@ public partial class StorageBroker : OmniportContext, IStorageBroker
 }
 ```
 
-`OmniportContext` calls the provider's `Configure` and `ConfigureConventions`. If you
-override `OnConfiguring` or `ConfigureConventions`, call the base method.
+`OmniportContext` calls the provider's `Configure` and `ConfigureConventions`. If you override
+`OnConfiguring` or `ConfigureConventions`, call the base method.
 
-It takes the place of `EFxceptionsContext`, which understands SQL
-Server errors only. It throws the same EFxceptions types (`DuplicateKeyException`,
-`DuplicateKeyWithUniqueIndexException`, `ForeignKeyConstraintConflictException`,
-...) on both SQL Server and PostgreSQL. For errors that have no such type, catch
-`System.Data.Common.DbException` in your services rather than `SqlException`: it is
-the parent of both providers' errors.
+It also throws the same EFxceptions (`DuplicateKeyException`,
+`DuplicateKeyWithUniqueIndexException`, `ForeignKeyConstraintConflictException`, ...) on both
+databases. `EFxceptionsContext` only understands SQL Server: on PostgreSQL it replaces them
+with an `InvalidCastException`. In foundation services, catch `DbException` rather than
+`SqlException`, so a failure of either database is handled.
 
-Apply migrations once at startup, not in the broker's constructor. For Cosmos and
-MongoDB, which have no migrations, call `Database.EnsureCreatedAsync()` there instead:
+Create the schema once at startup, after `builder.Build()`, not in the `StorageBroker`
+constructor, which runs on every request:
 
 ```csharp
-var app = builder.Build();
-
-await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
-{
-    await scope.ServiceProvider.GetRequiredService<StorageBroker>().Database.MigrateAsync();
-}
+// Cosmos and MongoDB are schemaless: call EnsureCreatedAsync() there instead.
+await storageBroker.Database.MigrateAsync();
 ```
 
 ### 2. `Program.cs` — pick a provider from config
@@ -169,7 +168,7 @@ Nothing else in the microservice changes.
 
 Cosmos and MongoDB are schemaless — they don't support `dotnet ef migrations`.
 Provisioning happens via `Database.EnsureCreated()` at startup instead (see
-section 1 above).
+the `StorageBroker` snippet above).
 
 For SQL Server and PostgreSQL, each relational provider project in the
 **consuming microservice's own repo** needs a design-time factory so
@@ -204,23 +203,23 @@ stale/uninitialized database.
 
 ### 5. Provider-specific notes
 
-**PostgreSQL** — the provider carries these SQL Server behaviours over, so one
+**PostgreSQL** — the provider translates a model written in SQL Server's terms, so one
 `OnModelCreating` serves both databases:
 
-| In your model | On PostgreSQL |
+| In the model | On PostgreSQL |
 |---|---|
-| `DateTimeOffset` | Stored as `timestamptz` in microseconds. Dates sent to the database are converted to UTC first, because `timestamptz` accepts nothing else. A saved object gets its dates cut to the microsecond, so it matches a later read. |
-| `byte[]` with `IsRowVersion()` | The `xmin` system column, which PostgreSQL changes on every update, including bulk updates and raw SQL. The property stays a `byte[]`. |
+| `DateTimeOffset` | `timestamptz` at microsecond precision. `DateTimeOffsetTruncationInterceptor` truncates outgoing values to match and converts them to UTC, the only offset Npgsql accepts. Entities are truncated as they are saved, so a returned date equals the stored one. |
+| `byte[]` with `IsRowVersion()` | The `xmin` system column, which changes on every update. The property stays a `byte[]`. |
+| `HasFilter("[IsReplay] = 0")` | `"IsReplay" = FALSE` |
 | Unique index with `HasFilter(null)` | `NULLS NOT DISTINCT` (PostgreSQL 15 or later), so empty values count as equal. |
-| `HasFilter("[Name] IS NOT NULL")` | Square brackets become double quotes, and `[IsMain] = 1` on a `bool` becomes `"IsMain" = TRUE`. Other SQL Server syntax in a filter is not translated. |
-| `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column, so comparisons and unique indexes ignore capitals, as SQL Server does by default. Mark emails and codes with it. `citext` has no maximum length, so validate the length in your service. |
+| `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column. SQL Server ignores case by default; PostgreSQL does not, so mark emails, SKUs and codes. |
 
-Not carried over: `HasColumnType("nvarchar(max)")` (leave it out, since it is the
-default for `string` on SQL Server), raw SQL, and ignoring capitals in text that is not
-marked `IsCaseInsensitive()`.
+It does not translate raw SQL or explicit SQL Server column types such as `nvarchar(max)`.
+A `DateTime` must be UTC, or mapped to a `date` column. `citext` has no maximum length, so
+validate the length in your service.
 
-Upgrading from 1.0.0 on PostgreSQL: add a migration if your model has row versions,
-filtered indexes or unique indexes with `HasFilter(null)`.
+Upgrading from 1.1.0 or earlier on PostgreSQL: add a migration if your model has a unique
+index with `HasFilter(null)`. From 1.0.0, also if it has row versions or filtered indexes.
 
 **Cosmos DB** — entities need a partition key configured per-entity in the
 **microservice's** `OnModelCreating`, since only the microservice knows its
@@ -267,6 +266,9 @@ target via `TargetServerType.Local`:
   `TargetServerType.Local`, which routes to
   `MongoDbStorageBrokerOptions.LocalConnectionString`
   (`mongodb://localhost:27017` by default).
+
+`Omniport.Tests.Acceptance` runs the same tests on SQL Server and PostgreSQL containers, so it
+needs Docker.
 
 A consuming service's acceptance test suite can drive provider selection
 from environment variables (a `PROVIDER` / `CONNECTION_STRING` pair read into

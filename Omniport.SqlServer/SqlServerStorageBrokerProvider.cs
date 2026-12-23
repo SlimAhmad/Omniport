@@ -1,12 +1,14 @@
+using System.Data.Common;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Omniport.SqlServer.ExecutionStrategies;
-using Omniport.SqlServer.Translators;
 
 namespace Omniport.SqlServer
 {
-    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorTranslator
+    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
     {
+        private const int UnknownErrorCode = 0;
         private readonly string connectionString;
         private readonly string migrationsAssembly;
         private readonly bool isRetryOnFailureEnabled;
@@ -19,6 +21,10 @@ namespace Omniport.SqlServer
             : this(connectionString, migrationsAssembly, isRetryOnFailureEnabled: false)
         { }
 
+        /// <param name="isRetryOnFailureEnabled">
+        /// Retries transient failures. Leave it off in a service that opens its own transactions, which
+        /// EF Core refuses to combine with retries.
+        /// </param>
         public SqlServerStorageBrokerProvider(
             string connectionString,
             string migrationsAssembly,
@@ -58,8 +64,10 @@ namespace Omniport.SqlServer
         public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         { }
 
-        public Exception Translate(DbUpdateException dbUpdateException) =>
-            SqlServerErrorTranslator.Translate(dbUpdateException);
+        public int GetErrorCode(DbException dbException) =>
+            dbException is SqlException sqlException
+                ? sqlException.Number
+                : UnknownErrorCode;
 
         // Without retry, the provider's own strategy would hide an outage inside InvalidOperationException.
         private IExecutionStrategy CreateExecutionStrategy(ExecutionStrategyDependencies dependencies)
