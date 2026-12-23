@@ -10,6 +10,17 @@
     <PackageProjectUrl>https://github.com/SlimAhmad/Omniport</PackageProjectUrl>
     <PackageIcon>omniport_logo.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>
+Omniport 1.2.0 makes a model written for SQL Server behave the same on PostgreSQL. It needs .NET 11 and EF Core 11. On .NET 10, stay on 1.0.0.
+
+- OmniportContext is the new base class for a StorageBroker. It throws the same EFxceptions on both databases.
+- Row versions, unique indexes with empty values, filtered indexes, check constraints and date precision now behave the same on both databases.
+- IsCaseInsensitive() makes text ignore capitals on both databases.
+- StorageBrokerProviderFactory stops a service at startup when Storage:Backend is missing or misspelled.
+- Retry on failure is optional, with an optional retry count and delay.
+
+Upgrading from 1.0.0: a PostgreSQL model with row versions, filtered indexes or HasFilter(null) needs a new migration.
+    </PackageReleaseNotes>
     <PackageTags>SPAL-Database</PackageTags>
     <PackageRequireLicenseAcceptance>True</PackageRequireLicenseAcceptance>
   </PropertyGroup>
