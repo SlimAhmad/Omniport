@@ -6,6 +6,7 @@ using ADotNet.Clients;
 using ADotNet.Models.Pipelines.GithubPipelines.DotNets;
 using ADotNet.Models.Pipelines.GithubPipelines.DotNets.Tasks;
 using ADotNet.Models.Pipelines.GithubPipelines.DotNets.Tasks.SetupDotNetTaskV5s;
+using Omniport.Infrastructure.Models;
 
 namespace Omniport.Infrastructure.Services
 {
@@ -22,6 +23,7 @@ namespace Omniport.Infrastructure.Services
         public void GenerateBuildScript(string branchName)
         {
             const string buildJobName = "build";
+            const string acceptanceJobName = "build-integration";
             const string tagJobName = "add_tag";
 
             var githubPipeline = new GithubPipeline
@@ -42,7 +44,8 @@ namespace Omniport.Infrastructure.Services
                 Jobs = new Dictionary<string, Job>
                 {
                     { buildJobName, CreateBuildJob() },
-                    { tagJobName, CreateTagJob(buildJobName, branchName) },
+                    { acceptanceJobName, CreateAcceptanceJob() },
+                    { tagJobName, CreateTagJob(buildJobName, acceptanceJobName, branchName) },
                     { "publish", CreatePublishJob(tagJobName) }
                 }
             };
@@ -51,9 +54,35 @@ namespace Omniport.Infrastructure.Services
         }
 
         private static Job CreateBuildJob() =>
+            CreateTestJob(
+                name: "Build & Unit Tests",
+                testCommand: "dotnet test Omniport.Tests.Unit --no-build --verbosity normal");
+
+        // One run per database. The tests start their own database container.
+        private static Job CreateAcceptanceJob()
+        {
+            Job acceptanceJob = CreateTestJob(
+                name: "Build & Acceptance Tests",
+                testCommand: "dotnet test Omniport.Tests.Acceptance --no-build --verbosity normal "
+                    + "--filter \"FullyQualifiedName~.${{ matrix.provider }}StorageBrokerProviderTests\"");
+
+            acceptanceJob.Strategy = new MatrixStrategy
+            {
+                FailFast = false,
+
+                Matrix = new Dictionary<string, List<string>>
+                {
+                    { "provider", ["SqlServer", "PostgreSql"] }
+                }
+            };
+
+            return acceptanceJob;
+        }
+
+        private static Job CreateTestJob(string name, string testCommand) =>
             new()
             {
-                Name = "Build And Test",
+                Name = name,
                 RunsOn = BuildMachines.UbuntuLatest,
 
                 Steps =
@@ -62,11 +91,14 @@ namespace Omniport.Infrastructure.Services
                     CreateSetupDotNetTask(),
                     new RestoreTask { Name = "Restore" },
                     new DotNetBuildTask { Name = "Build" },
-                    new TestTask { Name = "Test" }
+                    new TestTask { Name = "Test", Run = testCommand }
                 ]
             };
 
-        private static TagJobV3 CreateTagJob(string buildJobName, string branchName)
+        private static TagJobV3 CreateTagJob(
+            string buildJobName,
+            string acceptanceJobName,
+            string branchName)
         {
             var tagJob = new TagJobV3(
                 runsOn: BuildMachines.UbuntuLatest,
@@ -76,6 +108,9 @@ namespace Omniport.Infrastructure.Services
             {
                 Name = "Tag And Release"
             };
+
+            tagJob.Needs = [buildJobName, acceptanceJobName];
+            tagJob.If = $"needs.{acceptanceJobName}.result == 'success' && {tagJob.If}";
 
             // These paste the release notes into a shell command, which breaks on a quote or a backtick.
             tagJob.Steps.RemoveAll(step => step.Name?.StartsWith("Display ") is true);
