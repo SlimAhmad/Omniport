@@ -43,6 +43,9 @@ one or two backends.
 
 ## Install
 
+`Omniport`, `Omniport.SqlServer` and `Omniport.PostgreSql` target .NET 10 (EF Core 10) and
+.NET 11 (EF Core 11). The Cosmos and MongoDB providers target .NET 10.
+
 ```bash
 dotnet add package Omniport
 dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
@@ -51,61 +54,59 @@ dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
 Pin exact versions in consuming services — don't float:
 
 ```xml
-<PackageReference Include="Omniport" Version="1.0.0" />
-<PackageReference Include="Omniport.SqlServer" Version="1.0.0" />
+<PackageReference Include="Omniport" Version="1.1.0" />
+<PackageReference Include="Omniport.SqlServer" Version="1.1.0" />
 ```
 
 ## Usage
 
 ### 1. `StorageBroker` — delegate provider config to Omniport
 
+On SQL Server and PostgreSQL, inherit from `OmniportContext` instead of `EFxceptionsContext`:
+
 ```csharp
-public partial class StorageBroker : EFxceptionsContext, IStorageBroker
+public partial class StorageBroker : OmniportContext, IStorageBroker
 {
-    private readonly IStorageBrokerProvider storageBrokerProvider;
-
     public StorageBroker(IStorageBrokerProvider storageBrokerProvider)
-    {
-        this.storageBrokerProvider = storageBrokerProvider;
-
-        // Cosmos and MongoDB are schemaless — no relational migration history.
-        if (storageBrokerProvider is CosmosStorageBrokerProvider
-            || storageBrokerProvider is MongoDbStorageBrokerProvider)
-        {
-            this.Database.EnsureCreated();
-        }
-        else
-        {
-            this.Database.Migrate();
-        }
-    }
-
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        this.storageBrokerProvider.Configure(optionsBuilder);
+        : base(storageBrokerProvider)
+    { }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // this service's own entity configuration goes here first
-        this.storageBrokerProvider.ConfigureModel(modelBuilder);
+        this.StorageBrokerProvider.ConfigureModel(modelBuilder);
     }
-
-    protected override void ConfigureConventions(
-        ModelConfigurationBuilder configurationBuilder) =>
-            this.storageBrokerProvider.ConfigureConventions(configurationBuilder);
 }
+```
+
+`OmniportContext` calls the provider's `Configure` and `ConfigureConventions`. If you override
+`OnConfiguring` or `ConfigureConventions`, call the base method.
+
+It also throws the same EFxceptions (`DuplicateKeyException`,
+`DuplicateKeyWithUniqueIndexException`, `ForeignKeyConstraintConflictException`, ...) on both
+databases. `EFxceptionsContext` only understands SQL Server: on PostgreSQL it replaces them
+with an `InvalidCastException`. In foundation services, catch `DbException` rather than
+`SqlException`, so a failure of either database is handled.
+
+Create the schema once at startup, after `builder.Build()`, not in the `StorageBroker`
+constructor, which runs on every request:
+
+```csharp
+// Cosmos and MongoDB are schemaless: call EnsureCreatedAsync() there instead.
+await storageBroker.Database.MigrateAsync();
 ```
 
 ### 2. `Program.cs` — pick a provider from config
 
 ```csharp
-string backend = builder.Configuration["Storage:Backend"]; // "SqlServer" | "Postgres" | "Cosmos" | "MongoDb"
+string backend = builder.Configuration["Storage:Backend"]; // "SqlServer" | "PostgreSql" | "Cosmos" | "MongoDb"
 string connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 string migrationsAssembly = $"YourService.{backend}";
 
 builder.Services.AddSingleton<IStorageBrokerProvider>(_ => backend switch
 {
     "SqlServer" => new SqlServerStorageBrokerProvider(connectionString, migrationsAssembly),
-    "Postgres"  => new PostgreSqlStorageBrokerProvider(connectionString, migrationsAssembly),
+    "PostgreSql" => new PostgreSqlStorageBrokerProvider(connectionString, migrationsAssembly),
     "Cosmos"    => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
     {
         ConnectionString = connectionString,
@@ -127,6 +128,10 @@ builder.Services.AddSingleton<IStorageBrokerProvider>(_ => backend switch
 
 builder.Services.AddDbContext<StorageBroker>();
 ```
+
+Both relational providers take an optional third argument, `isRetryOnFailureEnabled`, which
+retries transient failures. Leave it off in a service that opens its own transactions, because
+EF Core refuses to combine the two.
 
 ### 3. `appsettings.json`
 
@@ -186,10 +191,18 @@ stale/uninitialized database.
 
 ### 5. Provider-specific notes
 
-**PostgreSQL** — `ConfigureConventions` maps `DateTimeOffset` to
-`timestamptz` at microsecond precision, and `DateTimeOffsetTruncationInterceptor`
-truncates outgoing `DateTimeOffset` parameters to match, since Postgres
-`timestamptz` doesn't carry the full precision .NET's `DateTimeOffset` does.
+**PostgreSQL** — the provider translates a model written in SQL Server's terms, so one
+`OnModelCreating` serves both databases:
+
+| In the model | On PostgreSQL |
+|---|---|
+| `DateTimeOffset` | `timestamptz` at microsecond precision. `DateTimeOffsetTruncationInterceptor` truncates outgoing values to match and converts them to UTC, the only offset Npgsql accepts. |
+| `byte[]` with `IsRowVersion()` | The `xmin` system column, which changes on every update. The property stays a `byte[]`. |
+| `HasFilter("[IsReplay] = 0")` | `"IsReplay" = FALSE` |
+| `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column. SQL Server ignores case by default; PostgreSQL does not, so mark emails, SKUs and codes. |
+
+It does not translate raw SQL or explicit SQL Server column types such as `nvarchar(max)`.
+A `DateTime` must be UTC, or mapped to a `date` column.
 
 **Cosmos DB** — entities need a partition key configured per-entity in the
 **microservice's** `OnModelCreating`, since only the microservice knows its
@@ -236,6 +249,9 @@ target via `TargetServerType.Local`:
   `TargetServerType.Local`, which routes to
   `MongoDbStorageBrokerOptions.LocalConnectionString`
   (`mongodb://localhost:27017` by default).
+
+`Omniport.Tests.Acceptance` runs the same tests on SQL Server and PostgreSQL containers, so it
+needs Docker.
 
 A consuming service's acceptance test suite can drive provider selection
 from environment variables (a `PROVIDER` / `CONNECTION_STRING` pair read into
