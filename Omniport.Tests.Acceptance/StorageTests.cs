@@ -167,6 +167,22 @@ namespace Omniport.Tests.Acceptance
         }
 
         [Fact]
+        public async Task ShouldReturnDatesAsStoredOnInsertAndUpdateAsync()
+        {
+            Plot inputPlot = CreateRandomPlot();
+            inputPlot.UpdatedDate = new DateTimeOffset(ticks: 639000000000001237, TimeSpan.Zero);
+
+            Plot insertedPlot = await InsertPlotAsync(inputPlot);
+            Plot plotAfterInsert = await SelectPlotAsync(inputPlot.Id);
+            Assert.Equal(plotAfterInsert.UpdatedDate, insertedPlot.UpdatedDate);
+
+            insertedPlot.UpdatedDate = new DateTimeOffset(ticks: 639000000000005679, TimeSpan.Zero);
+            Plot updatedPlot = await UpdatePlotAsync(insertedPlot);
+            Plot plotAfterUpdate = await SelectPlotAsync(inputPlot.Id);
+            Assert.Equal(plotAfterUpdate.UpdatedDate, updatedPlot.UpdatedDate);
+        }
+
+        [Fact]
         public async Task ShouldThrowDbExceptionOnSelectIfDatabaseIsUnreachableAsync()
         {
             IStorageBrokerProvider provider =
