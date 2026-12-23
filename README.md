@@ -62,28 +62,22 @@ Pin exact versions in consuming services — don't float:
 ```csharp
 public partial class StorageBroker : OmniportContext, IStorageBroker
 {
-    private readonly IStorageBrokerProvider storageBrokerProvider;
-
     public StorageBroker(IStorageBrokerProvider storageBrokerProvider)
-        : base(storageBrokerProvider) =>
-            this.storageBrokerProvider = storageBrokerProvider;
-
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        this.storageBrokerProvider.Configure(optionsBuilder);
+        : base(storageBrokerProvider)
+    { }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // this service's own entity configuration goes here first
-        this.storageBrokerProvider.ConfigureModel(modelBuilder);
+        this.StorageBrokerProvider.ConfigureModel(modelBuilder);
     }
-
-    protected override void ConfigureConventions(
-        ModelConfigurationBuilder configurationBuilder) =>
-            this.storageBrokerProvider.ConfigureConventions(configurationBuilder);
 }
 ```
 
-`OmniportContext` takes the place of `EFxceptionsContext`, which understands SQL
+`OmniportContext` calls the provider's `Configure` and `ConfigureConventions`. If you
+override `OnConfiguring` or `ConfigureConventions`, call the base method.
+
+It takes the place of `EFxceptionsContext`, which understands SQL
 Server errors only. It throws the same EFxceptions types (`DuplicateKeyException`,
 `DuplicateKeyWithUniqueIndexException`, `ForeignKeyConstraintConflictException`,
 ...) on both SQL Server and PostgreSQL. For errors that have no such type, catch
@@ -210,19 +204,20 @@ stale/uninitialized database.
 
 ### 5. Provider-specific notes
 
-**PostgreSQL** — the provider carries these SQL Server behaviours over. Call
-`ConfigureModel` last in `OnModelCreating`, so that it sees the whole model:
+**PostgreSQL** — the provider carries these SQL Server behaviours over, so one
+`OnModelCreating` serves both databases:
 
 | In your model | On PostgreSQL |
 |---|---|
 | `DateTimeOffset` | Stored as `timestamptz` in microseconds. Dates sent to the database are converted to UTC first, because `timestamptz` accepts nothing else. A saved object gets its dates cut to the microsecond, so it matches a later read. |
-| `byte[]` with `IsRowVersion()` | A `bytea` column. Omniport writes a new value on every insert and update, so two people changing the same record still get `DbUpdateConcurrencyException`. `ExecuteUpdate` and raw SQL bypass this. |
+| `byte[]` with `IsRowVersion()` | The `xmin` system column, which PostgreSQL changes on every update, including bulk updates and raw SQL. The property stays a `byte[]`. |
 | Unique index with `HasFilter(null)` | `NULLS NOT DISTINCT` (PostgreSQL 15 or later), so empty values count as equal. |
 | `HasFilter("[Name] IS NOT NULL")` | Square brackets become double quotes, and `[IsMain] = 1` on a `bool` becomes `"IsMain" = TRUE`. Other SQL Server syntax in a filter is not translated. |
+| `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column, so comparisons and unique indexes ignore capitals, as SQL Server does by default. Mark emails and codes with it. `citext` has no maximum length, so validate the length in your service. |
 
 Not carried over: `HasColumnType("nvarchar(max)")` (leave it out, since it is the
-default for `string` on SQL Server), raw SQL, and comparing text without regard to
-capitals, which SQL Server does by default and PostgreSQL does not.
+default for `string` on SQL Server), raw SQL, and ignoring capitals in text that is not
+marked `IsCaseInsensitive()`.
 
 Upgrading from 1.0.0 on PostgreSQL: add a migration if your model has row versions,
 filtered indexes or unique indexes with `HasFilter(null)`.

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Omniport.Extensions;
 using Omniport.PostgreSql;
@@ -87,7 +88,10 @@ namespace Omniport.Tests.Unit
             string indexName,
             bool expectedNullsDistinct)
         {
-            IEntityType entityType = GetEntityType(new PostgreSqlTestContext());
+            // The option is only kept in the design-time model, which migrations are made from.
+            using var context = new PostgreSqlTestContext();
+            IModel model = context.GetService<IDesignTimeModel>().Model;
+            IEntityType entityType = model.FindEntityType(typeof(TestEntity))!;
 
             Assert.Equal(
                 expectedNullsDistinct,

@@ -7,11 +7,9 @@ namespace Omniport.Tests.Acceptance.Brokers
     // A consuming service's broker, written once with SQL Server's own filter syntax.
     public class StorageBroker : OmniportContext
     {
-        private readonly IStorageBrokerProvider storageBrokerProvider;
-
         public StorageBroker(IStorageBrokerProvider storageBrokerProvider)
-            : base(storageBrokerProvider) =>
-                this.storageBrokerProvider = storageBrokerProvider;
+            : base(storageBrokerProvider)
+        { }
 
         public DbSet<Plot> Plots => Set<Plot>();
         public DbSet<PlotNote> PlotNotes => Set<PlotNote>();
@@ -19,11 +17,8 @@ namespace Omniport.Tests.Acceptance.Brokers
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
-            this.storageBrokerProvider.Configure(optionsBuilder);
+            base.OnConfiguring(optionsBuilder);
         }
-
-        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
-            this.storageBrokerProvider.ConfigureConventions(configurationBuilder);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -54,7 +49,7 @@ namespace Omniport.Tests.Acceptance.Brokers
                 .Property(plotNote => plotNote.Id)
                 .ValueGeneratedNever();
 
-            this.storageBrokerProvider.ConfigureModel(modelBuilder);
+            this.StorageBrokerProvider.ConfigureModel(modelBuilder);
         }
 
         public async ValueTask<Plot> InsertPlotAsync(Plot plot)

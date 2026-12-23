@@ -6,10 +6,10 @@ namespace Omniport
     // EFxceptions types, whichever provider is in use.
     public abstract class OmniportContext : DbContext
     {
-        private readonly IStorageErrorTranslator? storageErrorTranslator;
-
         protected OmniportContext(IStorageBrokerProvider storageBrokerProvider) =>
-            this.storageErrorTranslator = storageBrokerProvider as IStorageErrorTranslator;
+            this.StorageBrokerProvider = storageBrokerProvider;
+
+        protected IStorageBrokerProvider StorageBrokerProvider { get; }
 
         // DbContext's parameterless overloads call these two, so every save passes through here once.
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -40,10 +40,18 @@ namespace Omniport
             }
         }
 
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            this.StorageBrokerProvider.Configure(optionsBuilder);
+
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+            this.StorageBrokerProvider.ConfigureConventions(configurationBuilder);
+
         private bool TryTranslate(DbUpdateException dbUpdateException, out Exception translatedException)
         {
+            var storageErrorTranslator = this.StorageBrokerProvider as IStorageErrorTranslator;
+
             translatedException =
-                this.storageErrorTranslator?.Translate(dbUpdateException) ?? dbUpdateException;
+                storageErrorTranslator?.Translate(dbUpdateException) ?? dbUpdateException;
 
             return ReferenceEquals(translatedException, dbUpdateException) is false;
         }

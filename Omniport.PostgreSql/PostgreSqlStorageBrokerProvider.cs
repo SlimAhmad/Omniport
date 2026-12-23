@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Omniport.PostgreSql.Conventions;
 using Omniport.PostgreSql.ExecutionStrategies;
 using Omniport.PostgreSql.Interceptors;
 using Omniport.PostgreSql.Translators;
@@ -54,16 +55,19 @@ namespace Omniport.PostgreSql
                         .ExecutionStrategy(CreateExecutionStrategy))
                 .AddInterceptors(
                     new DateTimeOffsetTruncationInterceptor(),
-                    new StoredPrecisionInterceptor(),
-                    new RowVersionInterceptor());
+                    new StoredPrecisionInterceptor());
 
-        public void ConfigureModel(ModelBuilder modelBuilder) =>
-            PostgreSqlModelConfigurator.Configure(modelBuilder.Model);
+        public void ConfigureModel(ModelBuilder modelBuilder)
+        { }
 
-        public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        {
             configurationBuilder.Properties<DateTimeOffset>()
                 .HaveColumnType("timestamptz")
                 .HavePrecision(6);
+
+            configurationBuilder.Conventions.Add(_ => new PostgreSqlModelConvention());
+        }
 
         public Exception Translate(DbUpdateException dbUpdateException) =>
             PostgreSqlErrorTranslator.Translate(dbUpdateException);
