@@ -34,8 +34,4 @@
     <ProjectReference Include="..\Omniport\Omniport.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Omniport.Tests.Unit" />
-  </ItemGroup>
-
 </Project>

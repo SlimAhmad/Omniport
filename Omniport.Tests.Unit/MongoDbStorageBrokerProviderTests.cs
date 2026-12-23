@@ -43,5 +43,18 @@ namespace Omniport.Tests.Unit
 
             Assert.True(hasMongoExtension);
         }
+
+        [Fact]
+        public async Task ShouldThrowNotSupportedExceptionOnLocksAsync()
+        {
+            var provider = new MongoDbStorageBrokerProvider(new MongoDbStorageBrokerOptions());
+            using var dbContext = new DbContext(new DbContextOptions<DbContext>());
+
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                await provider.LockAsync(dbContext, "lock", TimeSpan.FromSeconds(1)));
+
+            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                await provider.SelectByIdForUpdateAsync<object>(dbContext, Guid.NewGuid()));
+        }
     }
 }

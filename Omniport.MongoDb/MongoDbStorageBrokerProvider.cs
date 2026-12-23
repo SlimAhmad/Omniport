@@ -26,5 +26,19 @@ namespace Omniport.MongoDb
 
         public void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
         { }
+
+        public ValueTask<TEntity?> SelectByIdForUpdateAsync<TEntity>(
+            DbContext dbContext,
+            object entityId,
+            CancellationToken cancellationToken = default)
+                where TEntity : class =>
+                    throw new NotSupportedException("Row locks are not supported on MongoDB.");
+
+        public ValueTask LockAsync(
+            DbContext dbContext,
+            string lockName,
+            TimeSpan timeout,
+            CancellationToken cancellationToken = default) =>
+                throw new NotSupportedException("Named locks are not supported on MongoDB.");
     }
 }

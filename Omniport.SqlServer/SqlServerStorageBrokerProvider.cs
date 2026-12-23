@@ -2,23 +2,34 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Omniport.SqlServer
 {
-    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider
+    public partial class SqlServerStorageBrokerProvider : IStorageBrokerProvider
     {
         private readonly string connectionString;
         private readonly string migrationsAssembly;
+        private readonly bool enableRetryOnFailure;
 
         public SqlServerStorageBrokerProvider(
             string connectionString,
-            string migrationsAssembly)
+            string migrationsAssembly,
+            bool enableRetryOnFailure = false)
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
+            this.enableRetryOnFailure = enableRetryOnFailure;
         }
 
         public void Configure(DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.UseSqlServer(
                 this.connectionString,
-                sqlOptions => sqlOptions.MigrationsAssembly(this.migrationsAssembly));
+                sqlOptions =>
+                {
+                    sqlOptions.MigrationsAssembly(this.migrationsAssembly);
+
+                    if (this.enableRetryOnFailure)
+                    {
+                        sqlOptions.EnableRetryOnFailure();
+                    }
+                });
 
         public void ConfigureModel(ModelBuilder modelBuilder)
         { }
