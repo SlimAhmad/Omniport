@@ -44,7 +44,9 @@ namespace Omniport.PostgreSql
                         npgsqlOptions.EnableRetryOnFailure();
                     }
                 })
-                .AddInterceptors(new DateTimeOffsetTruncationInterceptor());
+                .AddInterceptors(
+                    new DateTimeOffsetTruncationInterceptor(),
+                    new EntityDateTruncationInterceptor());
 
         public void ConfigureModel(ModelBuilder modelBuilder)
         { }

@@ -106,6 +106,18 @@ namespace Omniport.Tests.Acceptance
             Assert.Equal(account.CreatedDate.UtcDateTime, actualAccount.CreatedDate.UtcDateTime);
         }
 
+        [Fact]
+        public async Task ShouldReturnDatesAsStoredAsync()
+        {
+            Account account = CreateAccount();
+            account.CreatedDate = new DateTimeOffset(2026, 12, 23, 13, 45, 0, TimeSpan.Zero).AddTicks(1234567);
+
+            Account returnedAccount = await AddAccountAsync(account);
+
+            Account storedAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(storedAccount.CreatedDate, returnedAccount.CreatedDate);
+        }
+
         private AccountStorageBroker CreateStorageBroker() =>
             new(this.storageBrokerProvider);
 

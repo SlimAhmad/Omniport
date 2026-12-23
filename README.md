@@ -196,7 +196,7 @@ stale/uninitialized database.
 
 | In the model | On PostgreSQL |
 |---|---|
-| `DateTimeOffset` | `timestamptz` at microsecond precision. `DateTimeOffsetTruncationInterceptor` truncates outgoing values to match and converts them to UTC, the only offset Npgsql accepts. |
+| `DateTimeOffset` | `timestamptz` at microsecond precision. `DateTimeOffsetTruncationInterceptor` truncates outgoing values to match and converts them to UTC, the only offset Npgsql accepts. Entities are truncated as they are saved, so a returned date equals the stored one. |
 | `byte[]` with `IsRowVersion()` | The `xmin` system column, which changes on every update. The property stays a `byte[]`. |
 | `HasFilter("[IsReplay] = 0")` | `"IsReplay" = FALSE` |
 | `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column. SQL Server ignores case by default; PostgreSQL does not, so mark emails, SKUs and codes. |

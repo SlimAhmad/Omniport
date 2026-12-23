@@ -5,8 +5,6 @@ namespace Omniport.PostgreSql.Interceptors
 {
     public class DateTimeOffsetTruncationInterceptor : DbCommandInterceptor
     {
-        private const int MicrosecondPrecisionTicks = 10;
-
         public override InterceptionResult<DbDataReader> ReaderExecuting(
             DbCommand command,
             CommandEventData eventData,
@@ -76,18 +74,10 @@ namespace Omniport.PostgreSql.Interceptors
             {
                 if (parameter.Value is DateTimeOffset dateTimeOffset)
                 {
-                    parameter.Value = TruncateToMicroseconds(dateTimeOffset);
+                    // timestamptz holds an instant, and Npgsql refuses to write any offset but zero.
+                    parameter.Value = dateTimeOffset.TruncateToMicroseconds().ToUniversalTime();
                 }
             }
-        }
-
-        private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset dateTimeOffset)
-        {
-            long truncatedTicks =
-                dateTimeOffset.Ticks - (dateTimeOffset.Ticks % MicrosecondPrecisionTicks);
-
-            // timestamptz holds an instant, and Npgsql refuses to write any offset but zero.
-            return new DateTimeOffset(truncatedTicks, dateTimeOffset.Offset).ToUniversalTime();
         }
     }
 }
