@@ -49,6 +49,27 @@ namespace Omniport.PostgreSql.Interceptors
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
         private static void TruncateDateTimeOffsetParameters(DbCommand command)
         {
             foreach (DbParameter parameter in command.Parameters)
@@ -65,7 +86,8 @@ namespace Omniport.PostgreSql.Interceptors
             long truncatedTicks =
                 dateTimeOffset.Ticks - (dateTimeOffset.Ticks % MicrosecondPrecisionTicks);
 
-            return new DateTimeOffset(truncatedTicks, dateTimeOffset.Offset);
+            // timestamptz holds an instant, and Npgsql refuses to write any offset but zero.
+            return new DateTimeOffset(truncatedTicks, dateTimeOffset.Offset).ToUniversalTime();
         }
     }
 }
