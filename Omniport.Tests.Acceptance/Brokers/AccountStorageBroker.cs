@@ -21,7 +21,11 @@ namespace Omniport.Tests.Acceptance.Brokers
                 builder.Property(account => account.Reference).HasMaxLength(200);
                 builder.Property(account => account.Balance).HasColumnType("decimal(18,2)");
                 builder.Property(account => account.RowVersion).IsRowVersion();
-                builder.HasOne<Account>().WithMany().HasForeignKey(account => account.ParentId);
+
+                builder.HasOne<Account>()
+                    .WithMany()
+                    .HasForeignKey(account => account.ParentId)
+                    .OnDelete(DeleteBehavior.Restrict);
 
                 builder.HasIndex(account => account.Email)
                     .IsUnique()

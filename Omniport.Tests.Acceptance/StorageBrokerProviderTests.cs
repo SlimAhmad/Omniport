@@ -10,11 +10,13 @@ namespace Omniport.Tests.Acceptance
     public abstract class StorageBrokerProviderTests
     {
         private readonly IStorageBrokerProvider storageBrokerProvider;
+        private readonly IStorageBrokerProvider transactionalProvider;
         private readonly IStorageBrokerProvider unreachableProvider;
 
         protected StorageBrokerProviderTests(StorageServer storageServer)
         {
             this.storageBrokerProvider = storageServer.StorageBrokerProvider;
+            this.transactionalProvider = storageServer.CreateTransactionalProvider();
             this.unreachableProvider = storageServer.CreateUnreachableProvider();
         }
 
@@ -194,8 +196,95 @@ namespace Omniport.Tests.Acceptance
             await Assert.ThrowsAnyAsync<DbException>(() => storageBroker.SaveChangesAsync());
         }
 
+        [Fact]
+        public async Task ShouldThrowForeignKeyConstraintConflictExceptionOnRemoveIfAccountIsInUseAsync()
+        {
+            Account parentAccount = await AddAccountAsync(CreateAccount());
+            Account childAccount = CreateAccount();
+            childAccount.ParentId = parentAccount.Id;
+            await AddAccountAsync(childAccount);
+            await using AccountStorageBroker storageBroker = CreateStorageBroker();
+            storageBroker.Accounts.Remove(parentAccount);
+
+            await Assert.ThrowsAsync<ForeignKeyConstraintConflictException>(() => storageBroker.SaveChangesAsync());
+        }
+
+        [Fact]
+        public async Task ShouldMakeChangesToOneLockedRowWaitForEachOtherAsync()
+        {
+            Account account = await AddAccountAsync(CreateAccount());
+
+            await Task.WhenAll(Enumerable.Range(0, 20).Select(async _ =>
+            {
+                await using AccountStorageBroker storageBroker = CreateTransactionalStorageBroker();
+                await using var transaction = await storageBroker.Database.BeginTransactionAsync();
+
+                Account? lockedAccount = await this.storageBrokerProvider
+                    .SelectByIdForUpdateAsync<Account>(storageBroker, account.Id);
+
+                lockedAccount!.Balance += 1;
+                storageBroker.Accounts.Update(lockedAccount);
+                await storageBroker.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }));
+
+            Account actualAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(account.Balance + 20, actualAccount.Balance);
+        }
+
+        [Fact]
+        public async Task ShouldSelectNothingForUpdateIfRowIsMissingAsync()
+        {
+            await using AccountStorageBroker storageBroker = CreateTransactionalStorageBroker();
+            await using var transaction = await storageBroker.Database.BeginTransactionAsync();
+
+            Assert.Null(await this.storageBrokerProvider
+                .SelectByIdForUpdateAsync<Account>(storageBroker, Guid.NewGuid()));
+        }
+
+        [Fact]
+        public async Task ShouldGiveNamedLockToOneTransactionAtATimeAsync()
+        {
+            string lockName = $"vehicle:{Guid.NewGuid()}";
+            await using AccountStorageBroker firstStorageBroker = CreateTransactionalStorageBroker();
+            await using AccountStorageBroker secondStorageBroker = CreateTransactionalStorageBroker();
+            await using AccountStorageBroker thirdStorageBroker = CreateTransactionalStorageBroker();
+            await using var firstTransaction = await firstStorageBroker.Database.BeginTransactionAsync();
+            await this.storageBrokerProvider.LockAsync(firstStorageBroker, lockName, TimeSpan.FromSeconds(15));
+
+            await using (await secondStorageBroker.Database.BeginTransactionAsync())
+            {
+                await this.storageBrokerProvider.LockAsync(
+                    secondStorageBroker, "another lock", TimeSpan.FromSeconds(1));
+
+                await Assert.ThrowsAnyAsync<DbException>(async () =>
+                    await this.storageBrokerProvider.LockAsync(
+                        secondStorageBroker, lockName, TimeSpan.FromMilliseconds(200)));
+            }
+
+            await firstTransaction.CommitAsync();
+            await using var thirdTransaction = await thirdStorageBroker.Database.BeginTransactionAsync();
+            await this.storageBrokerProvider.LockAsync(thirdStorageBroker, lockName, TimeSpan.FromSeconds(1));
+        }
+
+        [Fact]
+        public async Task ShouldRefuseLocksOutsideATransactionAsync()
+        {
+            await using AccountStorageBroker storageBroker = CreateTransactionalStorageBroker();
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await this.storageBrokerProvider.LockAsync(storageBroker, "lock", TimeSpan.FromSeconds(1)));
+
+            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+                await this.storageBrokerProvider.SelectByIdForUpdateAsync<Account>(storageBroker, Guid.NewGuid()));
+        }
+
         private AccountStorageBroker CreateStorageBroker() =>
             new(this.storageBrokerProvider);
+
+        // EF Core does not combine retry with transactions that a service begins itself.
+        private AccountStorageBroker CreateTransactionalStorageBroker() =>
+            new(this.transactionalProvider);
 
         private async Task<Account> AddAccountAsync(Account account)
         {

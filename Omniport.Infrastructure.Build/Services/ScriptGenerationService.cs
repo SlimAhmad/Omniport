@@ -72,7 +72,7 @@ namespace Omniport.Infrastructure.Services
 
                 Matrix = new Dictionary<string, List<string>>
                 {
-                    { "provider", ["SqlServer", "PostgreSql"] }
+                    { "provider", ["SqlServer", "PostgreSql", "PostgreSql18"] }
                 }
             };
 

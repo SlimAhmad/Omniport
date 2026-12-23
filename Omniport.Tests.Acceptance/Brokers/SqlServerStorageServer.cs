@@ -14,6 +14,11 @@ namespace Omniport.Tests.Acceptance.Brokers
                     + "Password=NotUsed1;Connect Timeout=1;ConnectRetryCount=0;TrustServerCertificate=True",
                 migrationsAssembly: "Omniport.Tests.Acceptance");
 
+        public override IStorageBrokerProvider CreateTransactionalProvider() =>
+            new SqlServerStorageBrokerProvider(
+                this.container.GetConnectionString(),
+                migrationsAssembly: "Omniport.Tests.Acceptance");
+
         protected override async Task<IStorageBrokerProvider> StartAsync()
         {
             await this.container.StartAsync();

@@ -50,6 +50,7 @@ jobs:
         provider:
         - SqlServer
         - PostgreSql
+        - PostgreSql18
   add_tag:
     name: Tag And Release
     runs-on: ubuntu-latest

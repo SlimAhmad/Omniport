@@ -18,6 +18,9 @@ namespace Omniport.PostgreSql
                 PostgresErrorCodes.UndefinedTable => InvalidObjectName,
                 PostgresErrorCodes.ForeignKeyViolation => ForeignKeyConstraintConflict,
 
+                // PostgreSQL 18 has its own code for a delete that a RESTRICT foreign key refuses.
+                PostgresErrorCodes.RestrictViolation => ForeignKeyConstraintConflict,
+
                 // SQL Server reports a failed check constraint under the same number as a foreign key.
                 PostgresErrorCodes.CheckViolation => ForeignKeyConstraintConflict,
                 PostgresErrorCodes.UniqueViolation => ToDuplicateKeyErrorCode(postgresException.ConstraintName),
