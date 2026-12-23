@@ -4,6 +4,7 @@ namespace Omniport.Tests.Acceptance.Models
     {
         public Guid Id { get; set; }
         public string Name { get; set; } = string.Empty;
+        public string OwnerEmail { get; set; } = string.Empty;
         public string? ShareToken { get; set; }
         public bool IsMain { get; set; }
         public Guid TenantId { get; set; }

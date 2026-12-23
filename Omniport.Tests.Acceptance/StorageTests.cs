@@ -75,6 +75,48 @@ namespace Omniport.Tests.Acceptance
         }
 
         [Fact]
+        public async Task ShouldThrowConcurrencyExceptionOnUpdateIfPlotChangedInBulkSinceItWasReadAsync()
+        {
+            Plot plot = await InsertPlotAsync(CreateRandomPlot());
+            string bulkName = CreateRandomName();
+
+            await using (StorageBroker storageBroker = this.fixture.CreateStorageBroker())
+            {
+                await storageBroker.Plots.Where(storedPlot => storedPlot.Id == plot.Id)
+                    .ExecuteUpdateAsync(setters =>
+                        setters.SetProperty(storedPlot => storedPlot.Name, bulkName));
+            }
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => UpdatePlotAsync(plot));
+            Plot actualPlot = await SelectPlotAsync(plot.Id);
+            Assert.Equal(bulkName, actualPlot.Name);
+        }
+
+        [Fact]
+        public async Task ShouldSelectPlotByOwnerEmailInAnotherCaseAsync()
+        {
+            Plot plot = await InsertPlotAsync(CreateRandomPlot());
+            string otherCaseEmail = plot.OwnerEmail.ToUpperInvariant();
+            await using StorageBroker storageBroker = this.fixture.CreateStorageBroker();
+
+            Plot? actualPlot = await storageBroker.Plots
+                .SingleOrDefaultAsync(storedPlot => storedPlot.OwnerEmail == otherCaseEmail);
+
+            Assert.Equal(plot.Id, actualPlot?.Id);
+        }
+
+        [Fact]
+        public async Task ShouldThrowDuplicateKeyWithUniqueIndexExceptionIfOwnerEmailExistsInAnotherCaseAsync()
+        {
+            Plot existingPlot = await InsertPlotAsync(CreateRandomPlot());
+            Plot duplicatePlot = CreateRandomPlot();
+            duplicatePlot.OwnerEmail = existingPlot.OwnerEmail.ToUpperInvariant();
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() =>
+                InsertPlotAsync(duplicatePlot));
+        }
+
+        [Fact]
         public async Task ShouldUpdateSamePlotTwiceWithoutReadingItAgainAsync()
         {
             Plot plot = await InsertPlotAsync(CreateRandomPlot());
@@ -234,6 +276,7 @@ namespace Omniport.Tests.Acceptance
             {
                 Id = Guid.NewGuid(),
                 Name = CreateRandomName(),
+                OwnerEmail = $"{CreateRandomName()}@example.com",
                 TenantId = Guid.NewGuid(),
                 UpdatedDate = DateTimeOffset.UtcNow
             };

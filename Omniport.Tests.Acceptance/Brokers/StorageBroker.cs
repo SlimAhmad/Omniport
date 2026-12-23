@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Omniport.Extensions;
 using Omniport.Tests.Acceptance.Models;
 
 namespace Omniport.Tests.Acceptance.Brokers
@@ -30,7 +31,9 @@ namespace Omniport.Tests.Acceptance.Brokers
             {
                 builder.Property(plot => plot.Id).ValueGeneratedNever();
                 builder.Property(plot => plot.RowVersion).IsRowVersion();
+                builder.Property(plot => plot.OwnerEmail).HasMaxLength(200).IsCaseInsensitive();
                 builder.HasIndex(plot => plot.Name).IsUnique();
+                builder.HasIndex(plot => plot.OwnerEmail).IsUnique();
 
                 builder.HasIndex(plot => plot.ShareToken)
                     .IsUnique()
