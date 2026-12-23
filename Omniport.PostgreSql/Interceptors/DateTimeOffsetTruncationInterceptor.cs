@@ -5,8 +5,6 @@ namespace Omniport.PostgreSql.Interceptors
 {
     public class DateTimeOffsetTruncationInterceptor : DbCommandInterceptor
     {
-        private const int MicrosecondPrecisionTicks = 10;
-
         public override InterceptionResult<DbDataReader> ReaderExecuting(
             DbCommand command,
             CommandEventData eventData,
@@ -49,23 +47,37 @@ namespace Omniport.PostgreSql.Interceptors
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
         }
 
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        {
+            TruncateDateTimeOffsetParameters(command);
+
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
         private static void TruncateDateTimeOffsetParameters(DbCommand command)
         {
             foreach (DbParameter parameter in command.Parameters)
             {
                 if (parameter.Value is DateTimeOffset dateTimeOffset)
                 {
-                    parameter.Value = TruncateToMicroseconds(dateTimeOffset);
+                    // timestamptz holds an instant, and Npgsql refuses to write any offset but zero.
+                    parameter.Value = dateTimeOffset.TruncateToMicroseconds().ToUniversalTime();
                 }
             }
-        }
-
-        private static DateTimeOffset TruncateToMicroseconds(DateTimeOffset dateTimeOffset)
-        {
-            long truncatedTicks =
-                dateTimeOffset.Ticks - (dateTimeOffset.Ticks % MicrosecondPrecisionTicks);
-
-            return new DateTimeOffset(truncatedTicks, dateTimeOffset.Offset);
         }
     }
 }
