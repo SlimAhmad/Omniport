@@ -5,6 +5,6 @@ namespace Omniport.Tests.Acceptance.Fixtures
     public interface IStorageFixture
     {
         StorageBroker CreateStorageBroker();
-        IStorageBrokerProvider CreateUnreachableProvider(bool enableRetryOnFailure);
+        IStorageBrokerProvider CreateUnreachableProvider(bool isRetryOnFailureEnabled);
     }
 }

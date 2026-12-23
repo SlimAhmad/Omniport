@@ -186,7 +186,7 @@ namespace Omniport.Tests.Acceptance
         public async Task ShouldThrowDbExceptionOnSelectIfDatabaseIsUnreachableAsync()
         {
             IStorageBrokerProvider provider =
-                this.fixture.CreateUnreachableProvider(enableRetryOnFailure: false);
+                this.fixture.CreateUnreachableProvider(isRetryOnFailureEnabled: false);
 
             await using var storageBroker = new StorageBroker(provider);
 
@@ -197,7 +197,7 @@ namespace Omniport.Tests.Acceptance
         public async Task ShouldThrowDbExceptionOnInsertIfDatabaseIsUnreachableAsync()
         {
             IStorageBrokerProvider provider =
-                this.fixture.CreateUnreachableProvider(enableRetryOnFailure: false);
+                this.fixture.CreateUnreachableProvider(isRetryOnFailureEnabled: false);
 
             await using var storageBroker = new StorageBroker(provider);
 

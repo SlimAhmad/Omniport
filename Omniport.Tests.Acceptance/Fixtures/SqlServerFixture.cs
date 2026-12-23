@@ -19,15 +19,15 @@ namespace Omniport.Tests.Acceptance.Fixtures
             await this.container.DisposeAsync();
 
         public StorageBroker CreateStorageBroker() =>
-            new StorageBroker(CreateProvider(this.container.GetConnectionString(), enableRetryOnFailure: true));
+            new StorageBroker(CreateProvider(this.container.GetConnectionString(), isRetryOnFailureEnabled: true));
 
-        public IStorageBrokerProvider CreateUnreachableProvider(bool enableRetryOnFailure) =>
-            CreateProvider("Server=127.0.0.1,59999;Database=Omniport;User Id=sa;Password=NotUsed1;Connect Timeout=1;ConnectRetryCount=0;TrustServerCertificate=True", enableRetryOnFailure);
+        public IStorageBrokerProvider CreateUnreachableProvider(bool isRetryOnFailureEnabled) =>
+            CreateProvider("Server=127.0.0.1,59999;Database=Omniport;User Id=sa;Password=NotUsed1;Connect Timeout=1;ConnectRetryCount=0;TrustServerCertificate=True", isRetryOnFailureEnabled);
 
-        private static IStorageBrokerProvider CreateProvider(string connectionString, bool enableRetryOnFailure) =>
+        private static IStorageBrokerProvider CreateProvider(string connectionString, bool isRetryOnFailureEnabled) =>
             new SqlServerStorageBrokerProvider(
                 connectionString,
                 migrationsAssembly: "Omniport.Tests.Acceptance",
-                enableRetryOnFailure);
+                isRetryOnFailureEnabled);
     }
 }

@@ -19,15 +19,15 @@ namespace Omniport.Tests.Acceptance.Fixtures
             await this.container.DisposeAsync();
 
         public StorageBroker CreateStorageBroker() =>
-            new StorageBroker(CreateProvider(this.container.GetConnectionString(), enableRetryOnFailure: true));
+            new StorageBroker(CreateProvider(this.container.GetConnectionString(), isRetryOnFailureEnabled: true));
 
-        public IStorageBrokerProvider CreateUnreachableProvider(bool enableRetryOnFailure) =>
-            CreateProvider("Host=127.0.0.1;Port=59999;Database=Omniport;Username=postgres;Password=NotUsed1;Timeout=1", enableRetryOnFailure);
+        public IStorageBrokerProvider CreateUnreachableProvider(bool isRetryOnFailureEnabled) =>
+            CreateProvider("Host=127.0.0.1;Port=59999;Database=Omniport;Username=postgres;Password=NotUsed1;Timeout=1", isRetryOnFailureEnabled);
 
-        private static IStorageBrokerProvider CreateProvider(string connectionString, bool enableRetryOnFailure) =>
+        private static IStorageBrokerProvider CreateProvider(string connectionString, bool isRetryOnFailureEnabled) =>
             new PostgreSqlStorageBrokerProvider(
                 connectionString,
                 migrationsAssembly: "Omniport.Tests.Acceptance",
-                enableRetryOnFailure);
+                isRetryOnFailureEnabled);
     }
 }

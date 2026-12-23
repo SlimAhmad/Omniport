@@ -114,12 +114,12 @@ IStorageBrokerProvider storageBrokerProvider = StorageBrokerProviderFactory.Crea
         ["SqlServer"] = () => new SqlServerStorageBrokerProvider(
             connectionString,
             migrationsAssembly: "YourService.SqlServer",
-            enableRetryOnFailure: true),
+            isRetryOnFailureEnabled: true),
 
         ["PostgreSql"] = () => new PostgreSqlStorageBrokerProvider(
             connectionString,
             migrationsAssembly: "YourService.PostgreSql",
-            enableRetryOnFailure: true),
+            isRetryOnFailureEnabled: true),
 
         ["Cosmos"] = () => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
         {
@@ -148,7 +148,7 @@ List only the backends the service supports. A missing or misspelled
 `Storage:Backend` stops the service at startup with an error that names the valid
 values.
 
-`enableRetryOnFailure` is off unless you ask for it. EF Core does not allow retry
+`isRetryOnFailureEnabled` is off unless you ask for it. EF Core does not allow retry
 together with transactions you begin yourself, so leave it off in a service that
 opens its own. Once retries run out, the database's own error is thrown.
 

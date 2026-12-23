@@ -20,16 +20,16 @@ namespace Omniport.Tests.Unit
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void ShouldRetryOnFailureOnlyIfEnabled(bool enableRetryOnFailure)
+        public void ShouldRetryOnFailureOnlyIfEnabled(bool isRetryOnFailureEnabled)
         {
             using var context = new TestDbContext(new SqlServerStorageBrokerProvider(
                 connectionString: "Server=localhost",
                 migrationsAssembly: "Omniport.Tests.Unit",
-                enableRetryOnFailure));
+                isRetryOnFailureEnabled));
 
             IExecutionStrategy executionStrategy = context.Database.CreateExecutionStrategy();
 
-            Assert.Equal(enableRetryOnFailure, executionStrategy.RetriesOnFailure);
+            Assert.Equal(isRetryOnFailureEnabled, executionStrategy.RetriesOnFailure);
         }
 
         [Fact]
@@ -38,7 +38,7 @@ namespace Omniport.Tests.Unit
             using var context = new TestDbContext(new SqlServerStorageBrokerProvider(
                 connectionString: "Server=localhost",
                 migrationsAssembly: "Omniport.Tests.Unit",
-                enableRetryOnFailure: true,
+                isRetryOnFailureEnabled: true,
                 maxRetryCount: 1,
                 maxRetryDelay: TimeSpan.Zero));
 
