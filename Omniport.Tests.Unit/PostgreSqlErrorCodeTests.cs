@@ -11,6 +11,7 @@ namespace Omniport.Tests.Unit
         [InlineData("23505", "IX_Accounts_Email", 2601)]
         [InlineData("23505", null, 2601)]
         [InlineData("23503", "FK_Accounts_Accounts_ParentId", 547)]
+        [InlineData("23001", "FK_Accounts_Accounts_ParentId", 547)]
         [InlineData("23514", "CK_Accounts_Balance", 547)]
         [InlineData("42703", null, 207)]
         [InlineData("42P01", null, 208)]

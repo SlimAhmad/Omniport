@@ -8,7 +8,7 @@ using Omniport.PostgreSql.Interceptors;
 
 namespace Omniport.PostgreSql
 {
-    public class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
+    public partial class PostgreSqlStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
     {
         private readonly string connectionString;
         private readonly string migrationsAssembly;

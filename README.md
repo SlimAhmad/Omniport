@@ -54,8 +54,8 @@ dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
 Pin exact versions in consuming services — don't float:
 
 ```xml
-<PackageReference Include="Omniport" Version="1.2.0" />
-<PackageReference Include="Omniport.SqlServer" Version="1.2.0" />
+<PackageReference Include="Omniport" Version="1.3.0" />
+<PackageReference Include="Omniport.SqlServer" Version="1.3.0" />
 ```
 
 ## Usage
@@ -145,6 +145,23 @@ values.
 `isRetryOnFailureEnabled` is off unless you ask for it. EF Core does not allow retry
 together with transactions you begin yourself, so leave it off in a service that
 opens its own. Once retries run out, the database's own error is thrown.
+
+#### Locks
+
+SQL Server and PostgreSQL write locks differently, so ask the provider for them. Both kinds need a
+transaction and last until it ends. Cosmos and MongoDB throw `NotSupportedException`.
+
+```csharp
+// One row, locked until the transaction ends, or null when it does not exist.
+Account account = await this.StorageBrokerProvider
+    .SelectByIdForUpdateAsync<Account>(this, accountId, cancellationToken);
+
+// A name of your own, for work that no single row stands for.
+await this.StorageBrokerProvider
+    .LockAsync(this, $"vehicle:{vehicleId}", TimeSpan.FromSeconds(15), cancellationToken);
+```
+
+A lock that is not given in time throws the database's own `DbException`.
 
 ### 3. `appsettings.json`
 

@@ -6,7 +6,7 @@ using Omniport.SqlServer.ExecutionStrategies;
 
 namespace Omniport.SqlServer
 {
-    public class SqlServerStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
+    public partial class SqlServerStorageBrokerProvider : IStorageBrokerProvider, IStorageErrorProvider
     {
         private const int UnknownErrorCode = 0;
         private readonly string connectionString;
