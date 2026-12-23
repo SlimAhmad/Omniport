@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -19,8 +19,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Omniport\Omniport.csproj" />
-    <ProjectReference Include="..\Omniport.PostgreSql\Omniport.PostgreSql.csproj" />
     <ProjectReference Include="..\Omniport.SqlServer\Omniport.SqlServer.csproj" />
+    <ProjectReference Include="..\Omniport.PostgreSql\Omniport.PostgreSql.csproj" />
   </ItemGroup>
 
 </Project>

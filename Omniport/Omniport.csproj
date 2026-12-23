@@ -27,7 +27,10 @@
 
   <ItemGroup>
     <PackageReference Include="EFxceptions.Core" Version="10.0.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="$(EntityFrameworkVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.*" />
   </ItemGroup>
 
 </Project>

@@ -12,10 +12,7 @@ namespace Omniport.Infrastructure
         {
             var scriptGenerationService = new ScriptGenerationService();
 
-            //scriptGenerationService.GenerateBuildScript(
-            //    branchName: "main",
-            //    projectName: "Omniport",
-            //    dotNetVersion: "10.0.100");
+            scriptGenerationService.GenerateBuildScript(branchName: "main");
 
             scriptGenerationService.GeneratePrLintScript(branchName: "main");
         }
