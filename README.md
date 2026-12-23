@@ -174,6 +174,10 @@ dotnet ef migrations add InitialCreate --project YourService.SqlServer --context
 dotnet ef database update --project YourService.SqlServer --context StorageBroker
 ```
 
+A migrations project references its service, so the service can't reference it back. Copy the built
+migrations assembly beside the service, on build and on publish. The provider then loads it by the
+name you gave as `migrationsAssembly`.
+
 Give the same migration the same name across providers (`InitialCreate`,
 `AddUsageLimitIndex`, ...) even though they live in separate folders, so it's
 obvious they correspond to the same logical schema change. Run

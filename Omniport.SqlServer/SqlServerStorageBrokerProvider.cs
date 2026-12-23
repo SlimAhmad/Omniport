@@ -16,6 +16,7 @@ namespace Omniport.SqlServer
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
             this.enableRetryOnFailure = enableRetryOnFailure;
+            MigrationsAssemblies.Register(migrationsAssembly);
         }
 
         public void Configure(DbContextOptionsBuilder optionsBuilder) =>

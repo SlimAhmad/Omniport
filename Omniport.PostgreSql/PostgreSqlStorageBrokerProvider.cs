@@ -17,6 +17,7 @@ namespace Omniport.PostgreSql
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
             this.enableRetryOnFailure = enableRetryOnFailure;
+            MigrationsAssemblies.Register(migrationsAssembly);
         }
 
         // The exception interceptor throws, so it comes last: the ones after it would not run.
