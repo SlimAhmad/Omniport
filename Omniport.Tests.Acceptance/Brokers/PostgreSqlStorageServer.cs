@@ -8,6 +8,12 @@ namespace Omniport.Tests.Acceptance.Brokers
         private readonly PostgreSqlContainer container =
             new PostgreSqlBuilder("postgres:17").Build();
 
+        public override IStorageBrokerProvider CreateUnreachableProvider() =>
+            new PostgreSqlStorageBrokerProvider(
+                connectionString: "Host=127.0.0.1;Port=59999;Database=Omniport;"
+                    + "Username=postgres;Password=NotUsed1;Timeout=1",
+                migrationsAssembly: "Omniport.Tests.Acceptance");
+
         protected override async Task<IStorageBrokerProvider> StartAsync()
         {
             await this.container.StartAsync();

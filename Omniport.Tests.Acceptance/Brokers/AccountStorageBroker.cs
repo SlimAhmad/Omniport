@@ -30,6 +30,12 @@ namespace Omniport.Tests.Acceptance.Brokers
                 builder.HasIndex(account => account.Reference)
                     .IsUnique()
                     .HasFilter("[Reference] IS NOT NULL");
+
+                builder.HasIndex(account => new { account.TenantId, account.BranchId })
+                    .IsUnique()
+                    .HasFilter(null);
+
+                builder.HasIndex(account => account.OwnerId).IsUnique();
             });
         }
     }

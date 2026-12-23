@@ -17,6 +17,9 @@ namespace Omniport.PostgreSql
                 PostgresErrorCodes.UndefinedColumn => InvalidColumnName,
                 PostgresErrorCodes.UndefinedTable => InvalidObjectName,
                 PostgresErrorCodes.ForeignKeyViolation => ForeignKeyConstraintConflict,
+
+                // SQL Server reports a failed check constraint under the same number as a foreign key.
+                PostgresErrorCodes.CheckViolation => ForeignKeyConstraintConflict,
                 PostgresErrorCodes.UniqueViolation => ToDuplicateKeyErrorCode(postgresException.ConstraintName),
                 _ => Unknown
             };

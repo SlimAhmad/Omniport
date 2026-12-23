@@ -2,9 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Omniport</PackageId>
-    <Version>1.1.0</Version>
-    <TargetFramework></TargetFramework>
-    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Version>1.2.0</Version>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <Description>Shared contract for the Omniport Standardized Provider Abstraction Library (SPAL) - lets microservices swap SQL Server, PostgreSQL, Cosmos DB, and MongoDB storage backends via configuration only.</Description>
     <Title>Omniport</Title>
@@ -31,11 +29,7 @@
     <PackageReference Include="EFxceptions.Core" Version="10.0.0" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.*" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="11.0.*" />
   </ItemGroup>
 

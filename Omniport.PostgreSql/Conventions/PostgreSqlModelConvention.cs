@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
@@ -39,6 +40,7 @@ namespace Omniport.PostgreSql.Conventions
 
                 foreach (IMutableIndex index in entityType.GetDeclaredIndexes())
                 {
+                    ConfigureEmptyValues(index);
                     ConfigureFilter(entityType, index);
                 }
             }
@@ -69,6 +71,18 @@ namespace Omniport.PostgreSql.Conventions
             {
                 modelBuilder.HasPostgresExtension(CaseInsensitiveColumnType);
                 property.SetColumnType(CaseInsensitiveColumnType);
+            }
+        }
+
+        // HasFilter(null) on SQL Server means that empty values count as equal. An index left to its default
+        // skips them on SQL Server, which is already how PostgreSQL behaves.
+        private static void ConfigureEmptyValues(IMutableIndex index)
+        {
+            IAnnotation? filter = index.FindAnnotation(RelationalAnnotationNames.Filter);
+
+            if (index.IsUnique && filter is { Value: null })
+            {
+                index.SetAreNullsDistinct(false);
             }
         }
 

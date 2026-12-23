@@ -14,6 +14,7 @@ namespace Omniport.Tests.Acceptance.Brokers
         public async Task DisposeAsync() =>
             await StopAsync();
 
+        public abstract IStorageBrokerProvider CreateUnreachableProvider();
         protected abstract Task<IStorageBrokerProvider> StartAsync();
         protected abstract Task StopAsync();
     }

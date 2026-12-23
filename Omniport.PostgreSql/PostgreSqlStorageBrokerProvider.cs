@@ -1,7 +1,9 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using Omniport.PostgreSql.Conventions;
+using Omniport.PostgreSql.ExecutionStrategies;
 using Omniport.PostgreSql.Interceptors;
 
 namespace Omniport.PostgreSql
@@ -11,6 +13,8 @@ namespace Omniport.PostgreSql
         private readonly string connectionString;
         private readonly string migrationsAssembly;
         private readonly bool isRetryOnFailureEnabled;
+        private readonly int maxRetryCount;
+        private readonly TimeSpan maxRetryDelay;
 
         public PostgreSqlStorageBrokerProvider(
             string connectionString,
@@ -26,24 +30,34 @@ namespace Omniport.PostgreSql
             string connectionString,
             string migrationsAssembly,
             bool isRetryOnFailureEnabled)
+            : this(
+                connectionString,
+                migrationsAssembly,
+                isRetryOnFailureEnabled,
+                maxRetryCount: 6,
+                maxRetryDelay: TimeSpan.FromSeconds(30))
+        { }
+
+        public PostgreSqlStorageBrokerProvider(
+            string connectionString,
+            string migrationsAssembly,
+            bool isRetryOnFailureEnabled,
+            int maxRetryCount,
+            TimeSpan maxRetryDelay)
         {
             this.connectionString = connectionString;
             this.migrationsAssembly = migrationsAssembly;
             this.isRetryOnFailureEnabled = isRetryOnFailureEnabled;
+            this.maxRetryCount = maxRetryCount;
+            this.maxRetryDelay = maxRetryDelay;
         }
 
         public void Configure(DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.UseNpgsql(
                 this.connectionString,
                 npgsqlOptions =>
-                {
-                    npgsqlOptions.MigrationsAssembly(this.migrationsAssembly);
-
-                    if (this.isRetryOnFailureEnabled)
-                    {
-                        npgsqlOptions.EnableRetryOnFailure();
-                    }
-                })
+                    npgsqlOptions.MigrationsAssembly(this.migrationsAssembly)
+                        .ExecutionStrategy(CreateExecutionStrategy))
                 .AddInterceptors(
                     new DateTimeOffsetTruncationInterceptor(),
                     new EntityDateTruncationInterceptor());
@@ -64,5 +78,13 @@ namespace Omniport.PostgreSql
             dbException is PostgresException postgresException
                 ? PostgreSqlErrorCodes.ToSqlServerErrorCode(postgresException)
                 : PostgreSqlErrorCodes.Unknown;
+
+        // Without retry, the provider's own strategy would hide an outage inside InvalidOperationException.
+        private IExecutionStrategy CreateExecutionStrategy(ExecutionStrategyDependencies dependencies)
+        {
+            return this.isRetryOnFailureEnabled
+                ? new PostgreSqlRetryStrategy(dependencies, this.maxRetryCount, this.maxRetryDelay)
+                : new NonRetryingExecutionStrategy(dependencies);
+        }
     }
 }

@@ -43,8 +43,8 @@ one or two backends.
 
 ## Install
 
-`Omniport`, `Omniport.SqlServer` and `Omniport.PostgreSql` target .NET 10 (EF Core 10) and
-.NET 11 (EF Core 11). The Cosmos and MongoDB providers target .NET 10.
+Omniport 1.1.0 and later need .NET 11 and EF Core 11. On .NET 10, stay on 1.0.0. The Cosmos and MongoDB
+providers are not on NuGet yet.
 
 ```bash
 dotnet add package Omniport
@@ -54,8 +54,8 @@ dotnet add package Omniport.SqlServer     # or PostgreSql / Cosmos / MongoDb
 Pin exact versions in consuming services — don't float:
 
 ```xml
-<PackageReference Include="Omniport" Version="1.1.0" />
-<PackageReference Include="Omniport.SqlServer" Version="1.1.0" />
+<PackageReference Include="Omniport" Version="1.2.0" />
+<PackageReference Include="Omniport.SqlServer" Version="1.2.0" />
 ```
 
 ## Usage
@@ -99,39 +99,52 @@ await storageBroker.Database.MigrateAsync();
 ### 2. `Program.cs` — pick a provider from config
 
 ```csharp
-string backend = builder.Configuration["Storage:Backend"]; // "SqlServer" | "PostgreSql" | "Cosmos" | "MongoDb"
 string connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-string migrationsAssembly = $"YourService.{backend}";
 
-builder.Services.AddSingleton<IStorageBrokerProvider>(_ => backend switch
-{
-    "SqlServer" => new SqlServerStorageBrokerProvider(connectionString, migrationsAssembly),
-    "PostgreSql" => new PostgreSqlStorageBrokerProvider(connectionString, migrationsAssembly),
-    "Cosmos"    => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
+IStorageBrokerProvider storageBrokerProvider = StorageBrokerProviderFactory.Create(
+    storageBackend: builder.Configuration["Storage:Backend"],
+    storageBrokerProviders: new Dictionary<string, Func<IStorageBrokerProvider>>
     {
-        ConnectionString = connectionString,
-        DatabaseName = builder.Configuration["Storage:Cosmos:DatabaseName"],
-        TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
-            ? TargetServerType.Local
-            : TargetServerType.Remote
-    }),
-    "MongoDb"   => new MongoDbStorageBrokerProvider(new MongoDbStorageBrokerOptions
-    {
-        ConnectionString = connectionString,
-        DatabaseName = builder.Configuration["Storage:MongoDb:DatabaseName"],
-        TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
-            ? TargetServerType.Local
-            : TargetServerType.Remote
-    }),
-    _ => throw new NotSupportedException($"Unsupported storage backend: {backend}")
-});
+        ["SqlServer"] = () => new SqlServerStorageBrokerProvider(
+            connectionString,
+            migrationsAssembly: "YourService.SqlServer",
+            isRetryOnFailureEnabled: true),
 
+        ["PostgreSql"] = () => new PostgreSqlStorageBrokerProvider(
+            connectionString,
+            migrationsAssembly: "YourService.PostgreSql",
+            isRetryOnFailureEnabled: true),
+
+        ["Cosmos"] = () => new CosmosStorageBrokerProvider(new CosmosStorageBrokerOptions
+        {
+            ConnectionString = connectionString,
+            DatabaseName = builder.Configuration["Storage:Cosmos:DatabaseName"],
+            TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
+                ? TargetServerType.Local
+                : TargetServerType.Remote
+        }),
+
+        ["MongoDb"] = () => new MongoDbStorageBrokerProvider(new MongoDbStorageBrokerOptions
+        {
+            ConnectionString = connectionString,
+            DatabaseName = builder.Configuration["Storage:MongoDb:DatabaseName"],
+            TargetServerType = builder.Configuration.GetValue<bool>("Storage:UseLocalEmulator")
+                ? TargetServerType.Local
+                : TargetServerType.Remote
+        })
+    });
+
+builder.Services.AddSingleton(storageBrokerProvider);
 builder.Services.AddDbContext<StorageBroker>();
 ```
 
-Both relational providers take an optional third argument, `isRetryOnFailureEnabled`, which
-retries transient failures. Leave it off in a service that opens its own transactions, because
-EF Core refuses to combine the two.
+List only the backends the service supports. A missing or misspelled
+`Storage:Backend` stops the service at startup with an error that names the valid
+values.
+
+`isRetryOnFailureEnabled` is off unless you ask for it. EF Core does not allow retry
+together with transactions you begin yourself, so leave it off in a service that
+opens its own. Once retries run out, the database's own error is thrown.
 
 ### 3. `appsettings.json`
 
@@ -199,10 +212,15 @@ stale/uninitialized database.
 | `DateTimeOffset` | `timestamptz` at microsecond precision. `DateTimeOffsetTruncationInterceptor` truncates outgoing values to match and converts them to UTC, the only offset Npgsql accepts. Entities are truncated as they are saved, so a returned date equals the stored one. |
 | `byte[]` with `IsRowVersion()` | The `xmin` system column, which changes on every update. The property stays a `byte[]`. |
 | `HasFilter("[IsReplay] = 0")` | `"IsReplay" = FALSE` |
+| Unique index with `HasFilter(null)` | `NULLS NOT DISTINCT` (PostgreSQL 15 or later), so empty values count as equal. |
 | `IsCaseInsensitive()` (`Omniport.Extensions`) | A `citext` column. SQL Server ignores case by default; PostgreSQL does not, so mark emails, SKUs and codes. |
 
 It does not translate raw SQL or explicit SQL Server column types such as `nvarchar(max)`.
-A `DateTime` must be UTC, or mapped to a `date` column.
+A `DateTime` must be UTC, or mapped to a `date` column. `citext` has no maximum length, so
+validate the length in your service.
+
+Upgrading from 1.1.0 or earlier on PostgreSQL: add a migration if your model has a unique
+index with `HasFilter(null)`. From 1.0.0, also if it has row versions or filtered indexes.
 
 **Cosmos DB** — entities need a partition key configured per-entity in the
 **microservice's** `OnModelCreating`, since only the microservice knows its
@@ -270,6 +288,19 @@ Semver, strictly enforced:
   or any change to a provider constructor's parameters. Every consuming
   microservice must bump to this deliberately after testing — never
   auto-float major versions.
+
+### Releasing
+
+1. In a pull request titled `RELEASES: ...`, raise `<Version>` in `Omniport`, `Omniport.SqlServer` and
+   `Omniport.PostgreSql`, and set `<PackageReleaseNotes>` in `Omniport/Omniport.csproj`.
+2. Merge it. `build.yml` tests it, tags the version, creates the GitHub release and publishes to NuGet.
+
+Publishing uses [trusted publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing), so
+there is no API key. It needs a policy on nuget.org for this repository and `build.yml`, and a
+`NUGET_USER` repository secret holding the nuget.org user name.
+
+The workflows are generated. Change `Omniport.Infrastructure.Build` and run it from its output folder; do
+not edit the `.yml` files.
 
 ## Contributing
 

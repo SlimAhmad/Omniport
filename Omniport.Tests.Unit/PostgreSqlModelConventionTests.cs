@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Omniport.Extensions;
 using Omniport.PostgreSql;
@@ -42,6 +43,16 @@ namespace Omniport.Tests.Unit
 
                     builder.HasIndex(entity => entity.Name, "Replayed")
                         .HasFilter("[IsReplay] = 1 AND [Status] = 1");
+
+                    builder.HasIndex(entity => entity.Name, "Excluded")
+                        .HasFilter("[IsReplay] != 1");
+
+                    builder.HasIndex(entity => entity.Status, "EmptyValuesEqual")
+                        .IsUnique()
+                        .HasFilter(null);
+
+                    builder.HasIndex(entity => entity.Status, "LeftToDefault")
+                        .IsUnique();
                 });
             }
         }
@@ -62,11 +73,29 @@ namespace Omniport.Tests.Unit
         [Theory]
         [InlineData("NotReplayed", "\"IsReplay\" = FALSE AND \"Name\" <> '[none]'")]
         [InlineData("Replayed", "\"IsReplay\" = TRUE AND \"Status\" = 1")]
+        [InlineData("Excluded", "\"IsReplay\" != TRUE")]
         public void ShouldTranslateIndexFilter(string indexName, string expectedFilter)
         {
             IEntityType entityType = GetEntityType(new PostgreSqlTestContext());
 
             Assert.Equal(expectedFilter, entityType.FindIndex(indexName)!.GetFilter());
+        }
+
+        [Theory]
+        [InlineData("EmptyValuesEqual", false)]
+        [InlineData("LeftToDefault", true)]
+        public void ShouldTreatEmptyValuesAsEqualOnlyIfFilterIsRemoved(
+            string indexName,
+            bool expectedNullsDistinct)
+        {
+            // The option is only kept in the design-time model, which migrations are made from.
+            using var context = new PostgreSqlTestContext();
+            IModel model = context.GetService<IDesignTimeModel>().Model;
+            IEntityType entityType = model.FindEntityType(typeof(TestEntity))!;
+
+            Assert.Equal(
+                expectedNullsDistinct,
+                entityType.FindIndex(indexName)!.GetAreNullsDistinct() ?? true);
         }
 
         [Fact]

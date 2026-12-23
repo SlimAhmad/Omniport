@@ -37,9 +37,20 @@ namespace Omniport.PostgreSql.Interceptors
 
             foreach (PropertyEntry property in savedEntries.SelectMany(entry => entry.Properties))
             {
+                // EF Core does not allow a key to change once it is tracked.
+                if (property.Metadata.IsKey())
+                {
+                    continue;
+                }
+
                 if (property.CurrentValue is DateTimeOffset date && date != date.TruncateToMicroseconds())
                 {
                     property.CurrentValue = date.TruncateToMicroseconds();
+                }
+                else if (property.CurrentValue is DateTime dateTime
+                    && dateTime != dateTime.TruncateToMicroseconds())
+                {
+                    property.CurrentValue = dateTime.TruncateToMicroseconds();
                 }
             }
         }

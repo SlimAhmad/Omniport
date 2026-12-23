@@ -1,3 +1,4 @@
+using System.Data.Common;
 using EFxceptions.Models.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Omniport.Tests.Acceptance.Brokers;
@@ -9,9 +10,13 @@ namespace Omniport.Tests.Acceptance
     public abstract class StorageBrokerProviderTests
     {
         private readonly IStorageBrokerProvider storageBrokerProvider;
+        private readonly IStorageBrokerProvider unreachableProvider;
 
-        protected StorageBrokerProviderTests(StorageServer storageServer) =>
+        protected StorageBrokerProviderTests(StorageServer storageServer)
+        {
             this.storageBrokerProvider = storageServer.StorageBrokerProvider;
+            this.unreachableProvider = storageServer.CreateUnreachableProvider();
+        }
 
         [Fact]
         public async Task ShouldThrowDuplicateKeyExceptionOnAddIfIdExistsAsync()
@@ -111,11 +116,82 @@ namespace Omniport.Tests.Acceptance
         {
             Account account = CreateAccount();
             account.CreatedDate = new DateTimeOffset(2026, 12, 23, 13, 45, 0, TimeSpan.Zero).AddTicks(1234567);
+            account.VerifiedDate = account.CreatedDate.UtcDateTime;
 
             Account returnedAccount = await AddAccountAsync(account);
 
             Account storedAccount = await RetrieveAccountAsync(account.Id);
             Assert.Equal(storedAccount.CreatedDate, returnedAccount.CreatedDate);
+            Assert.Equal(storedAccount.VerifiedDate, returnedAccount.VerifiedDate);
+        }
+
+        [Fact]
+        public async Task ShouldRejectStaleUpdateAfterABulkUpdateAsync()
+        {
+            Account account = await AddAccountAsync(CreateAccount());
+
+            await using (AccountStorageBroker storageBroker = CreateStorageBroker())
+            {
+                await storageBroker.Accounts.Where(storedAccount => storedAccount.Id == account.Id)
+                    .ExecuteUpdateAsync(setters =>
+                        setters.SetProperty(storedAccount => storedAccount.Balance, 40));
+            }
+
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ModifyAccountAsync(account));
+        }
+
+        [Fact]
+        public async Task ShouldModifyAfterAFailedModifyAsync()
+        {
+            Account otherAccount = await AddAccountAsync(CreateAccount());
+            Account account = await AddAccountAsync(CreateAccount());
+            string validEmail = account.Email;
+            account.Email = otherAccount.Email;
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() => ModifyAccountAsync(account));
+            account.Email = validEmail;
+            account.Balance = 30;
+            await ModifyAccountAsync(account);
+
+            Account actualAccount = await RetrieveAccountAsync(account.Id);
+            Assert.Equal(30, actualAccount.Balance);
+        }
+
+        [Fact]
+        public async Task ShouldTreatEmptyValuesAsEqualIfTheIndexFilterIsRemovedAsync()
+        {
+            Account storedAccount = await AddAccountAsync(CreateAccount());
+            Account duplicateAccount = CreateAccount();
+            duplicateAccount.TenantId = storedAccount.TenantId;
+
+            await Assert.ThrowsAsync<DuplicateKeyWithUniqueIndexException>(() => AddAccountAsync(duplicateAccount));
+        }
+
+        [Fact]
+        public async Task ShouldAllowRepeatedEmptyValuesIfTheIndexIsLeftToItsDefaultAsync()
+        {
+            await AddAccountAsync(CreateAccount());
+            Account secondAccount = await AddAccountAsync(CreateAccount());
+
+            Account actualAccount = await RetrieveAccountAsync(secondAccount.Id);
+            Assert.Null(actualAccount.OwnerId);
+        }
+
+        [Fact]
+        public async Task ShouldThrowDbExceptionOnRetrieveIfTheDatabaseIsUnreachableAsync()
+        {
+            await using var storageBroker = new AccountStorageBroker(this.unreachableProvider);
+
+            await Assert.ThrowsAnyAsync<DbException>(() => storageBroker.Accounts.ToListAsync());
+        }
+
+        [Fact]
+        public async Task ShouldThrowDbExceptionOnAddIfTheDatabaseIsUnreachableAsync()
+        {
+            await using var storageBroker = new AccountStorageBroker(this.unreachableProvider);
+            storageBroker.Accounts.Add(CreateAccount());
+
+            await Assert.ThrowsAnyAsync<DbException>(() => storageBroker.SaveChangesAsync());
         }
 
         private AccountStorageBroker CreateStorageBroker() =>
@@ -152,6 +228,8 @@ namespace Omniport.Tests.Acceptance
                 Id = Guid.NewGuid(),
                 Email = $"ada.{Guid.NewGuid():N}@example.com",
                 Balance = 100,
+                TenantId = Guid.NewGuid(),
+                VerifiedDate = DateTime.UtcNow,
                 CreatedDate = DateTimeOffset.UtcNow
             };
     }
